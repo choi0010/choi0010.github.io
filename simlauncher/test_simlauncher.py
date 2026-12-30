@@ -1,5 +1,7 @@
 """Run with: python3 -m unittest (from this folder)."""
+import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -129,6 +131,66 @@ class TestScript(Base):
         r = self.run_script(NGSPICE, log="run.log")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertTrue(os.path.getsize(os.path.join(self.dir, "output.raw")))
+
+
+class TestWebPage(Base):
+    """index.html must produce the same scripts as simlauncher.py."""
+    page = os.path.join(os.path.dirname(os.path.abspath(s.__file__)), "index.html")
+
+    def js(self, cases):
+        with open(self.page, encoding="utf-8") as f:
+            table, logic = re.findall(r"<script>(.*?)</script>", f.read(), re.S)[:2]
+        path = self.put("t.js", logic.replace('"use strict";', "") + table + """
+            const cases = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            console.log(JSON.stringify(cases.map(([sim, v]) => {
+              try { return [commandLine(sim, v), buildScript(sim, v)]; }
+              catch (e) { if (!(e instanceof InputError)) throw e; return e.message; } })));""")
+        r = subprocess.run(["node", path], input=json.dumps(cases), encoding="utf-8",
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_option_table_is_current(self):
+        copy = shutil.copy(self.page, self.dir)
+        self.assertFalse(s.update_html(copy), "run: python3 simlauncher.py --update-html")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_same_scripts(self):
+        cases = []
+        for sim, info in s.SIMULATORS.items():
+            base = dict(s.defaults(sim), netlist=self.netlist)
+            cases.append((sim, base))
+            for o in info["options"]:
+                tries = {"choice": [c[0] for c in o.choices or []], "bool": [True, False],
+                         "int": ["4", "0", "x", ""], "dirs": [["/a b", "/c'd"]],
+                         "text": ["-x 'a b' \"c\\\"d\" e\\ f \"\" $1", '"open', "a\\"]}.get(
+                             o.kind, ["/x/it's $HOME", "/x/a.cshrc", "/x/../y/./b", ""])
+                for value in tries:
+                    cases.append((sim, dict(base, **{o.key: value})))
+        for engine in ("", "+aps", "++aps", "x"):
+            for acc in ("", "liberal"):
+                cases.append((SPECTRE, dict(s.defaults(SPECTRE), netlist="/n.scs", engine=engine,
+                                            errpreset=acc, postl="off")))
+        cases += [(sim, dict(s.defaults(sim), netlist=self.netlist, log="amp.scs"))
+                  for sim in s.SIMULATORS]
+        for (sim, v), got in zip(cases, self.js(cases)):
+            try:
+                want = [s.command_line(sim, v), s.build_script(sim, v)]
+            except s.InputError as e:
+                want = str(e)
+            self.assertEqual(got, want, (sim, v))
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_home_folder(self):
+        v = dict(s.defaults(SPECTRE), netlist="~/my amp/amp.scs", raw="~/out", include=["~/m"],
+                 executable=self.fake())
+        path = self.put("run.sh", self.js([(SPECTRE, v)])[0][1])
+        self.put("my amp/amp.scs", "//\n")
+        out = subprocess.run(["bash", path], env=dict(os.environ, HOME=self.dir),
+                             stdout=subprocess.PIPE, encoding="utf-8").stdout
+        for arg in ("/my amp/amp.scs", "/out", "/m"):
+            self.assertIn(self.dir + arg + "\n", out)
+        self.assertNotIn("~", out)
 
 
 if __name__ == "__main__":

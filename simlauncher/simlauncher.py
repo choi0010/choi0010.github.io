@@ -4,6 +4,7 @@ simulator, and saves the run as a commented shell script.
 
 Needs only Python 3.6+ with Tk. To add an option or a simulator, edit the
 SIMULATORS table; the form, help text, command and script all come from it.
+Then run "simlauncher.py --update-html" to copy the table to the web version.
 """
 import json
 import os
@@ -27,8 +28,9 @@ class Opt:
     """One form field.
 
     kind:    file, dir, save, text, int, bool, choice or dirs (list of folders)
-    args:    function(value) -> list of command-line arguments
-    choices: for kind "choice", a list of (value, label, explanation)
+    args:    list of command-line arguments, with {} where the value goes
+             (repeated per folder for dirs), or "split" for free text
+    choices: for kind choice, a list of (value, label, explanation)
     when:    (other_key, allowed_values); the field is ignored otherwise
     """
 
@@ -51,7 +53,7 @@ def common(executable, setup_hint):
             "A shell file to source first, so that the simulator and its "
             "license are found. " + setup_hint + "\n\n"
             "Leave empty if the simulator already works in the terminal you "
-            "started this app from.\n\n"
+            "use.\n\n"
             "C-shell files (name ending in csh or cshrc) are supported.",
             group="Environment"),
         Opt("executable", "Program", "file",
@@ -64,7 +66,7 @@ def common(executable, setup_hint):
 EXTRA = Opt("extra", "Extra arguments", "text",
             "Anything this form does not cover, typed as you would in a "
             "terminal. Use quotes around values with spaces.",
-            args=shlex.split, group="Advanced")
+            args="split", group="Advanced")
 
 ACCURACY = [
     ("", "From the netlist", "Leave it to the netlist's own settings."),
@@ -93,16 +95,16 @@ SIMULATORS = {
                 "called input.scs in the run's netlist folder.\n\n"
                 "The analyses (dc, ac, tran, ...) are inside this file. The "
                 "options here only control how it is run.",
-                args=lambda v: [v], required=True),
+                args=["{}"], required=True),
             Opt("raw", "Results folder", "save",
                 "Where waveforms are written. Open this folder in ViVA.\n\n"
                 "Use a different name for each run you want to keep: results "
                 "already there can be overwritten.",
-                args=lambda v: ["-raw", v], default="psf"),
+                args=["-raw", "{}"], default="psf"),
             Opt("format", "Results format", "choice",
                 "The file format of the waveforms. Pick it by what will read "
                 "the results.",
-                args=lambda v: ["-format", v],
+                args=["-format", "{}"],
                 choices=[
                     ("", "Simulator default", "Do not pass -format."),
                     ("psfxl", "psfxl (large results)",
@@ -117,10 +119,10 @@ SIMULATORS = {
                      "SPICE3 raw format as text."),
                 ]),
             Opt("log", "Log file", "save",
-                "A copy of the simulator's messages. They are also shown here "
-                "while it runs. Read it first when a run fails.\n\n"
+                "A copy of the simulator's messages. They are also shown on "
+                "screen while it runs. Read it first when a run fails.\n\n"
                 "Leave empty for no log file.",
-                args=lambda v: ["+log", v], default="spectre.out"),
+                args=["+log", "{}"], default="spectre.out"),
 
             Opt("engine", "Solver", "choice",
                 "Which solver runs the circuit. They read the same netlist but "
@@ -141,12 +143,12 @@ SIMULATORS = {
                 group="Speed and accuracy"),
             Opt("preset", "Spectre X level", "choice",
                 "The trade between accuracy and speed in Spectre X.",
-                args=lambda v: ["+preset=" + v], choices=X_LEVELS, default="mx",
+                args=["+preset={}"], choices=X_LEVELS, default="mx",
                 when=("engine", ("x",)), group="Speed and accuracy"),
             Opt("postl", "Parasitic reduction", "choice",
                 "How hard Spectre X simplifies extracted R and C in a "
                 "post-layout netlist.",
-                args=lambda v: ["+postlpreset=" + v],
+                args=["+postlpreset={}"],
                 choices=[("", "Automatic", "Follow the Spectre X level."),
                          ("off", "off", "Keep every parasitic. Slowest.")] + X_LEVELS,
                 when=("engine", ("x",)), group="Speed and accuracy"),
@@ -156,35 +158,35 @@ SIMULATORS = {
                 "Extra threads help large circuits. For small ones they are "
                 "ignored or make the run slower. On a shared server, do not "
                 "ask for every core.",
-                args=lambda v: ["+mt=" + v], group="Speed and accuracy"),
+                args=["+mt={}"], group="Speed and accuracy"),
 
             Opt("lqtimeout", "Wait for license (s)", "int",
                 "If no license is free, wait this many seconds instead of "
                 "failing at once. ADE typically uses 900.\n\n"
                 "0 waits forever. Empty does not wait.",
-                args=lambda v: ["+lqtimeout", v], group="Advanced"),
+                args=["+lqtimeout", "{}"], group="Advanced"),
             Opt("include", "Include folders", "dirs",
                 "Folders to search for files named in the netlist's include "
                 "statements. Add your PDK model folder here if Spectre cannot "
                 "find a model file.",
-                args=lambda v: ["-I" + d for d in v], group="Advanced"),
+                args=["-I{}"], group="Advanced"),
             Opt("maxw", "Max repeats: warnings", "int",
                 "Show each kind of warning at most this many times. ADE uses 5. "
                 "Empty uses the simulator's default.",
-                args=lambda v: ["-maxw", v], group="Advanced"),
+                args=["-maxw", "{}"], group="Advanced"),
             Opt("maxn", "Max repeats: notices", "int",
                 "Show each kind of notice at most this many times. ADE uses 5. "
                 "Empty uses the simulator's default.",
-                args=lambda v: ["-maxn", v], group="Advanced"),
+                args=["-maxn", "{}"], group="Advanced"),
             Opt("escchars", "Allow escaped characters", "bool",
                 "Accept backslash-escaped characters in names and paths. ADE "
                 "always passes this, so turn it on for ADE netlists that fail "
                 "on a backslash.",
-                args=lambda v: ["+escchars"], group="Advanced"),
+                args=["+escchars"], group="Advanced"),
             Opt("ahdllibdir", "Verilog-A cache", "dir",
                 "Folder for compiled Verilog-A models. Reusing one folder "
                 "avoids recompiling them on every run.",
-                args=lambda v: ["-ahdllibdir", v], group="Advanced"),
+                args=["-ahdllibdir", "{}"], group="Advanced"),
             EXTRA,
         ] + common("spectre", "Usually your lab's Cadence setup file."),
     },
@@ -204,10 +206,10 @@ SIMULATORS = {
                 "Where results are written. Use a .ds name inside the "
                 "workspace's data folder to open it in an ADS Data Display.\n\n"
                 "Leave empty to use the name set in the netlist.",
-                args=lambda v: ["-r", v]),
+                args=["-r", "{}"]),
             Opt("log", "Log file", "save",
-                "A copy of the simulator's messages. They are also shown here "
-                "while it runs.\n\nDo not call it netlist.log: that is the "
+                "A copy of the simulator's messages. They are also shown on "
+                "screen while it runs.\n\nDo not call it netlist.log: that is the "
                 "netlist. Leave empty for no log file.",
                 default="simulation.log"),
             Opt("hpeesof_dir", "ADS install folder", "dir",
@@ -231,18 +233,18 @@ SIMULATORS = {
             Opt("batch", "Batch mode", "bool",
                 "Run the analyses in the file and exit. Keep this on: without "
                 "it ngspice waits for typed commands.",
-                args=lambda v: ["-b"], default=True),
+                args=["-b"], default=True),
             Opt("raw", "Results file", "save",
                 "Where waveforms are written, in SPICE raw format. When set, "
                 "ngspice does not print .print and .plot tables.",
-                args=lambda v: ["-r", v], default="output.raw"),
+                args=["-r", "{}"], default="output.raw"),
             Opt("log", "Log file", "save",
-                "A copy of the simulator's messages. They are also shown here "
-                "while it runs. Leave empty for no log file."),
+                "A copy of the simulator's messages. They are also shown on "
+                "screen while it runs. Leave empty for no log file."),
             Opt("noinit", "Ignore .spiceinit", "bool",
                 "Skip your personal and local start-up file, so that others "
                 "get the same result from the same netlist.",
-                args=lambda v: ["-n"], group="Advanced"),
+                args=["-n"], group="Advanced"),
             EXTRA,
         ] + common("ngspice", "Rarely needed for ngspice."),
     },
@@ -289,8 +291,7 @@ def clean(sim, values):
         out[opt.key] = v
     out["executable"] = out["executable"] or SIMULATORS[sim]["program"]
     if out["netlist"]:
-        if not os.path.isabs(out["netlist"]):
-            out["netlist"] = os.path.abspath(os.path.join(out["workdir"], out["netlist"]))
+        out["netlist"] = os.path.abspath(os.path.join(out["workdir"], out["netlist"]))
         out["workdir"] = os.path.abspath(out["workdir"] or os.path.dirname(out["netlist"]))
     # ADS netlists are called netlist.log, so this mistake is easy to make.
     for opt in SIMULATORS[sim]["options"]:
@@ -301,6 +302,13 @@ def clean(sim, values):
     if out["setup"]:
         out["setup"] = os.path.abspath(out["setup"])
     return out
+
+
+def expand(opt, value):
+    if opt.args == "split":
+        return shlex.split(value)
+    items = value if isinstance(value, list) else [value]
+    return [a.replace("{}", str(i)) for i in items for a in opt.args]
 
 
 def build_args(sim, values):
@@ -321,7 +329,7 @@ def build_args(sim, values):
             args = ["+errpreset=" + value]
         elif opt.args:
             try:
-                args = opt.args(value)
+                args = expand(opt, value)
             except ValueError as e:
                 raise InputError("{}: {}.".format(opt.label, e))
         else:
@@ -446,6 +454,22 @@ def write_script(path, text):
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
     os.chmod(path, 0o755)
+
+
+def update_html(path):
+    """Copy the option table into the web page, between its two markers."""
+    table = {name: dict(sim, options=[vars(o) for o in sim["options"]])
+             for name, sim in SIMULATORS.items()}
+    data = json.dumps(table, indent=1).replace("<", "\\u003c")
+    with open(path, encoding="utf-8") as f:
+        page = f.read()
+    start, end = "/* OPTIONS START */", "/* OPTIONS END */"
+    head, rest = page.split(start)
+    new = head + start + "\nconst SIMULATORS = " + data + ";\n" + end + rest.split(end)[1]
+    if new != page:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(new)
+    return new != page
 
 
 # --------------------------------------------------------------------------
@@ -910,4 +934,8 @@ def run_gui():
 
 
 if __name__ == "__main__":
-    run_gui()[0].mainloop()
+    if sys.argv[1:] == ["--update-html"]:
+        page = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
+        print("Updated" if update_html(page) else "Already up to date")
+    else:
+        run_gui()[0].mainloop()

@@ -21,8 +21,17 @@ is installed (a VNC or `ssh -X` session is fine). If Tk is missing:
 Trust it over this app if they differ. Settings are kept in
 `~/.config/simlauncher.json`.
 
+## Web version
+
+`index.html` has the same options and writes the same scripts, with nothing to
+install. A web page cannot start programs, so download the script and run it on
+the simulator machine: `bash run_spectre.sh`.
+
+## Notes
+
 The app sets command-line options only. Analyses (`tran`, `ac`, ...) and
 netlist options (`reltol`, `gmin`, ...) stay in the netlist.
 
 To add an option or a simulator, edit the `SIMULATORS` table in
-`simlauncher.py`. Tests: `python3 -m unittest`.
+`simlauncher.py`, then run `python3 simlauncher.py --update-html` to copy it to
+the web version. Tests: `python3 -m unittest`.

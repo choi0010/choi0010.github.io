@@ -29,6 +29,33 @@ test("5T OTA follows the usual layout", () => {
   assert.deepEqual([...c.ports].sort(), ["vb", "vinn", "vinp", "vout"]);
 });
 
+test("RF circuits follow the usual layout", () => {
+  const [lna] = draw(L.SAMPLES["RF: 캐스코드 LNA"]), at1 = n => at(lna, n);
+  assert.deepEqual(new Set(["Ls", "M1", "M2", "Ld"].map(n => at1(n).x)).size, 1);
+  assert.ok(at1("Cin").x < at1("Lg").x && at1("Lg").x < at1("M1").x && at1("Cin").y === at1("M1").y);
+  assert.ok(at1("Cout").x > at1("M2").x);
+  const [mix] = draw(L.SAMPLES["RF: 길버트 믹서"]), x = n => at(mix, n).x;
+  assert.ok(x("M3") < x("M4") && x("M4") < x("M5") && x("M5") < x("M6"));
+  assert.equal(x("RL1"), x("M3")); assert.equal(x("RL2"), x("M6")); assert.equal(x("M0") * 2, x("M1") + x("M2"));
+  const [vco] = draw(L.SAMPLES["RF: LC VCO"]);
+  assert.equal(at(vco, "L1").x * 2, at(vco, "M1").x + at(vco, "M2").x);
+});
+
+test("process models for passives, and ports to ground", () => {
+  const c = load("simulator lang=spectre\nP1 (in 0) port r=50\nL1 (in a 0) spiral_std_mu_z\nC1 (a b 0) mimcap_rf\nC2 (b vt 0) nmoscap_rf\nR1 (b 0 0) rppoly\nM1 (d b 0 0) nch_rf\nM2 (d b vdd vdd) pfet_rf");
+  assert.deepEqual(c.devs.map(d => d.kind), ["ind", "cap", "var", "res", "nmos", "pmos"]);
+  assert.deepEqual([c.hidden, c.skipped], [["P1"], []]);
+  assert.ok(c.ports.includes("in"));
+});
+
+test("schemdraw code defines every symbol it uses", () => {
+  const src = "simulator lang=spectre\nM1 (a b 0 0) nch\nR1 (a b) resistor\nL1 (vdd a) inductor\nC1 (b c) capacitor\nC2 (c 0) mimvar\nI1 (vdd b) isource\nV1 (c e) vsource\nR2 (e 0) resistor\n1x (a e) capacitor";
+  const c = L.place(load(src)), code = L.toSchemdraw(c, L.route(c));
+  const used = new Set([...code.matchAll(/^ {4}(?:\w+ = )?([A-Z]\w+)\(/gm)].map(m => m[1]));
+  for (const k of ["Fet", "Resistor", "Inductor", "Capacitor", "Source", "Ground", "Text"]) assert.ok(used.has(k), k);
+  for (const k of used) assert.ok(code.includes(`class ${k}(`), k);
+});
+
 test("Spectre and SPICE read the same", () => {
   const a = load("simulator lang=spectre\nM1 (d g \\\n s 0) nch w=1u \\\n l=60n // note\nR1 (d vdd) resistor r=1k\ntran1 tran stop=1n\nsw sweep param=x values=[1 2] {\n a1 ac start=1 stop=2\n}");
   const b = load("* title\nM1 D g s 0 nch W = 1u\n+ L=60n ; note\nr1 d vdd 1k\n.tran 1n 1u\n.end");
@@ -66,8 +93,8 @@ test("random circuits in random positions are never drawn wrong", () => {
   for (let i = 0; i < 300; i++) {
     const net = () => ["vdd", "0", "a", "b", "c", "d", "e", "out"][rnd(8)], lines = [];
     for (let k = 0, n = 2 + rnd(9); k < n; k++) {
-      const t = rnd(6);
-      lines.push(t < 4 ? `M${k} ${net()} ${net()} ${net()} 0 ${t % 2 ? "nch" : "pch"}` : `${t === 4 ? "R" : "C"}${k} ${net()} ${net()} 1`);
+      const t = rnd(8);
+      lines.push(t < 4 ? `M${k} ${net()} ${net()} ${net()} 0 ${t % 2 ? "nch" : "pch"}` : `${"RCLL"[t - 4]}${k} ${net()} ${net()} 1`);
     }
     const c = L.place(load(lines.join("\n")));
     assert.deepEqual(L.verify(c, L.route(c)), [], "placed: " + lines.join("; "));

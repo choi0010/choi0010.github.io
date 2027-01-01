@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>넷리스트 → 회로도</title>
+<style>
+:root { --bg: #0d0d0f; --panel: #141416; --field: #1c1c21; --line: #33333c; --text: #e8e8ed;
+  --muted: #a0a0b0; --accent: #6ea3ff; --button: #2f6fdf; --good: #7bd88f; --bad: #ff8f8f;
+  --mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.55 Inter, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, sans-serif; }
+main { max-width: 1400px; margin: 0 auto; padding: 22px 20px 40px; }
+h1 { font-size: 1.5rem; margin: 0; }
+.intro { color: var(--muted); margin: 4px 0 18px; }
+.cols { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 20px; align-items: start; }
+section { min-width: 0; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+label.field { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 8px; margin: 0 0 8px; }
+input[type=text], select, textarea { background: var(--field); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 7px 10px; font: inherit; width: 100%; }
+.bar select { width: auto; }
+textarea { font: 13px/1.5 var(--mono); height: 260px; resize: vertical; white-space: pre; display: block; margin-bottom: 10px; }
+button { background: var(--field); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  padding: 7px 13px; font: inherit; cursor: pointer; }
+button:hover:enabled { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.main { background: var(--button); border-color: var(--button); color: #fff; font-weight: 600; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#canvas { background: #fff; border-radius: 10px; height: min(68vh, 720px); overflow: hidden; }
+#canvas svg { width: 100%; height: 100%; display: block; user-select: none; -webkit-user-select: none; }
+#canvas [data-dev] { cursor: grab; touch-action: none; }
+#canvas [data-dev]:hover .hit { fill: #2f6fdf18; }
+#canvas .sel .hit { fill: #2f6fdf2b; }
+#check { font-weight: 600; margin: 12px 0 4px; }
+#check.good { color: var(--good); } #check.bad { color: var(--bad); }
+#notes { margin: 0 0 12px; padding-left: 20px; color: var(--muted); }
+.hint { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+details { border-top: 1px solid var(--line); padding: 10px 0; }
+summary { cursor: pointer; font-weight: 600; }
+table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+th, td { text-align: left; padding: 3px 6px 3px 0; font-weight: 400; }
+th { color: var(--muted); } td:first-child { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+td input { width: 17px; height: 17px; accent-color: var(--button); }
+td select { padding: 3px 6px; }
+pre { font: 13px/1.5 var(--mono); background: #08080a; border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px; overflow: auto; max-height: 420px; }
+@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } #canvas { height: 60vh; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>넷리스트 → 회로도</h1>
+  <p class="intro">Spectre나 SPICE 넷리스트로 회로도 초안을 그립니다. 소자를 끌어서 다듬은 뒤 내보내세요.
+    넷리스트는 이 페이지 밖으로 전송되지 않습니다.</p>
+  <div class="cols">
+    <section>
+      <div class="bar"><label for="sample">예제</label> <select id="sample"></select></div>
+      <textarea id="netlist" spellcheck="false" aria-label="넷리스트"></textarea>
+      <div class="bar"><button id="draw" class="main" type="button">그리기</button>
+        <span class="hint" style="margin:0">배치를 처음부터 다시 합니다</span></div>
+      <label class="field" id="cellrow">회로 <select id="cell"></select></label>
+      <label class="field">전원 net <input id="power" type="text" spellcheck="false"></label>
+      <label class="field">접지 net <input id="ground" type="text" spellcheck="false"></label>
+      <details open><summary>모델 종류</summary><table><tbody id="models"></tbody></table></details>
+      <details><summary>Net 표시</summary>
+        <table><thead><tr><th>Net</th><th>포트</th><th>이름표로 연결</th></tr></thead><tbody id="nets"></tbody></table></details>
+    </section>
+    <section>
+      <div class="bar">
+        <button id="mirror" type="button" title="단축키 M">좌우 뒤집기</button>
+        <button id="turn" type="button" title="단축키 R">회전 / 상하</button>
+        <button id="undo" type="button" title="Ctrl+Z">되돌리기</button>
+        <label><input id="values" type="checkbox"> 소자 값 표시</label>
+      </div>
+      <div id="canvas"></div>
+      <p id="check" role="status"></p>
+      <ul id="notes"></ul>
+      <p class="hint">소자나 포트를 끌면 배선이 따라옵니다. 선택한 뒤 화살표 키로도 옮길 수 있습니다.</p>
+      <div class="bar">
+        <button id="savetex" class="main" type="button">CircuiTikZ (.tex)</button>
+        <button id="savesvg" type="button">SVG</button>
+        <button id="savepng" type="button">PNG</button>
+        <button id="savepy" type="button">schemdraw (.py)</button>
+        <span id="status" role="status"></span>
+      </div>
+      <details><summary>코드 보기</summary>
+        <div class="bar" style="margin-top:10px"><select id="lang" aria-label="코드 형식"><option value="tex">CircuiTikZ</option><option value="py">schemdraw</option></select>
+          <button id="copycode" type="button">복사</button></div>
+        <pre id="code" tabindex="0"></pre></details>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+// ======================================================================
+// Logic, free of page code so that test.js can run it in Node.
+// Coordinates are integers in half schemdraw units, with y pointing up.
+// ======================================================================
+
+// ---------------------------------------------------------------- netlist
+const ANALYSES = new Set(("ac alter altergroup assert check checklimit dc dcmatch envlp hb hbac hbnoise hbsp info "
+  + "montecarlo noise options pac pdisto pnoise psp pss pstb pxf qpac qpnoise qpss set shell sp stb sweep tdr "
+  + "tran xf").split(" "));
+const IGNORED = new Set(("simulator global include ahdl_include parameters parameter save model ends saveoptions "
+  + "nodeset ic library endlibrary section endsection real protect unprotect print").split(" "));
+const PRIMITIVES = { resistor: "res", capacitor: "cap", inductor: "ind", vsource: "vsrc", isource: "isrc" };
+
+function joinLines(text) {
+  const out = [];
+  for (let line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    line = line.replace(/\s*(^|\s)\/\/.*$/, "").replace(/\s;.*$/, "");
+    if (/^\s*[*]/.test(line)) continue;
+    const last = out.length - 1;
+    if (/^\s*\+/.test(line) && last >= 0) out[last] += " " + line.replace(/^\s*\+/, "");
+    else if (last >= 0 && /\\\s*$/.test(out[last])) out[last] = out[last].replace(/\\\s*$/, " ") + line;
+    else out.push(line);
+  }
+  return out.map(l => l.trim()).filter(Boolean);
+}
+
+function parseNetlist(text) {
+  const lines = joinLines(text);
+  let spectre = lines.some(l => /^simulator\s+lang|^(inline\s+)?subckt\b/.test(l)
+    || /^[^\s.(]+\s*\([^)=]*\)\s*[A-Za-z_]/.test(l));
+  const top = { name: "(최상위)", ports: [], insts: [] };
+  const cells = new Map(), models = {}, skipped = [];
+  const stack = [top];
+  let depth = 0;                                // inside { } of sweep, statistics, ...
+
+  const spelling = new Map();                   // SPICE names ignore case
+  const net = n => {
+    n = n.replace(/\\/g, "");
+    if (spectre) return n;
+    const k = n.toLowerCase();
+    if (!spelling.has(k)) spelling.set(k, n);
+    return spelling.get(k);
+  };
+
+  lines.forEach((line, index) => {
+    const opens = (line.match(/{/g) || []).length, closes = (line.match(/}/g) || []).length;
+    if (depth > 0 || opens > closes) { depth = Math.max(0, depth + opens - closes); return; }
+    const params = {};
+    const paren = line.match(/^(\S+?)\s*\(([^)=]*)\)\s*(.*)$/);
+    const rest = (paren ? paren[3] : line).replace(
+      /([\w.:]+)\s*=\s*('[^']*'|"[^"]*"|\([^)]*\)|\[[^\]]*\]|\S+)/g,
+      (_, k, v) => { params[k.toLowerCase()] = v.replace(/^'(.*)'$/, "$1"); return " "; });
+    const words = rest.trim().split(/\s+/).filter(Boolean);
+    const first = (paren ? paren[1] : words[0] || "").toLowerCase();
+    let m;
+
+    if ((m = line.match(/^simulator\s+lang\s*=\s*(\w+)/i))) { spectre = m[1].toLowerCase() === "spectre"; return; }
+    if (/^(inline\s+)?\.?subckt\b/i.test(line)) {
+      const w = line.replace(/^(inline\s+)?\.?subckt\s+/i, "").replace(/\bparams:.*$/i, "")
+        .replace(/\S+\s*=\s*\S+/g, " ").replace(/[()]/g, " ").trim().split(/\s+/);
+      const cell = { name: w[0], ports: w.slice(1).map(net), insts: [] };
+      cells.set(spectre ? w[0] : w[0].toLowerCase(), cell);
+      stack.push(cell);
+      return;
+    }
+    if (/^\.?ends\b/i.test(line)) { if (stack.length > 1) stack.pop(); return; }
+    if (/^\.?model\b/i.test(line)) {
+      const w = line.replace(/^\.?model\s+/i, "").split(/[\s(]+/);
+      const type = /^[np]mos$/i.test(w[1]) ? w[1].toLowerCase()
+        : params.type && /^[np]$/i.test(params.type) ? params.type.toLowerCase() + "mos" : null;
+      if (type) models[w[0].toLowerCase()] = type;
+      return;
+    }
+    if (line.startsWith(".") || (!paren && IGNORED.has(first))) return;
+    if (spectre && (ANALYSES.has((words[paren ? 0 : 1] || "").toLowerCase()) || first === "statistics")) return;
+
+    const cell = stack[stack.length - 1];
+    const add = (name, master, nodes, value) => cell.insts.push({ name: name.replace(/\\/g, ""), master,
+      nodes: nodes.map(net), params, value: value || "", line });
+    if (paren && words.length) { add(paren[1], words[0], paren[2].trim().split(/\s+/)); return; }
+    if (spectre && !paren && words.length >= 4) { add(words[0], words[words.length - 1], words.slice(1, -1)); return; }
+    const letter = first[0], n = words.length;
+    if (!paren && letter === "m" && n >= 5) { add(words[0], words[n - 1], words.slice(1, -1)); return; }
+    const two = { r: "resistor", c: "capacitor", l: "inductor", v: "vsource", i: "isource" }[letter];
+    if (!paren && two && n >= 3) { add(words[0], two, words.slice(1, 3), words.slice(3).join(" ")); return; }
+    if (!paren && letter === "x" && n >= 3) { add(words[0], words[n - 1], words.slice(1, -1)); return; }
+    if (index > 0 || spectre) skipped.push(line);   // the first line of a SPICE file is a title
+  });
+  const list = [top, ...cells.values()].filter(c => c.insts.length);
+  return { cells: list, byName: n => cells.get(n) || cells.get(n.toLowerCase()), models, skipped };
+}
+
+const looksPmos = m => /p(ch|mos|fet)|^p/i.test(m) && !/n(ch|mos|fet)/i.test(m);
+const looksNmos = m => /n(ch|mos|fet)|^n/i.test(m);
+const isGroundName = n => /^(0|[adp]?(gnd|vss)[a-z0-9_]*!?)$/i.test(n);
+const isPowerName = n => /^[adp]?v(dd|cc)[a-z0-9_]*!?$/i.test(n);
+
+// Expand subcircuits and sort every instance into a drawable device.
+function elaborate(parsed, cell, options = {}) {
+  const devs = [], skipped = [...parsed.skipped], hidden = [], used = {};
+  const walk = (c, prefix, map, seen) => {
+    for (const inst of c.insts) {
+      const name = prefix + inst.name;
+      const nodes = inst.nodes.map(n => map.get(n) ?? (isGroundName(n) || n.endsWith("!") ? n : prefix + n));
+      const sub = parsed.byName(inst.master);
+      if (sub && !seen.includes(sub) && sub.ports.length === nodes.length) {
+        walk(sub, name + ".", new Map(sub.ports.map((p, i) => [p, nodes[i]])), [...seen, sub]);
+        continue;
+      }
+      const prim = PRIMITIVES[inst.master.toLowerCase()];
+      if (prim && nodes.length >= 2) {
+        const p = inst.params;
+        const value = inst.value || { res: p.r, cap: p.c, ind: p.l }[prim] || p.dc || "";
+        devs.push({ name, kind: prim, pins: { p: nodes[0], n: nodes[1] }, value });
+      } else if ((nodes.length === 4 || nodes.length === 3) && !sub) {
+        const p = inst.params;
+        devs.push({ name, kind: "mos", model: inst.master, value: [p.w, p.l].filter(Boolean).join("/"),
+          pins: { d: nodes[0], g: nodes[1], s: nodes[2] }, bulk: nodes[3] });
+      } else skipped.push(inst.line);
+    }
+  };
+  walk(cell, "", new Map(cell.ports.map(p => [p, p])), [cell]);
+
+  const nets = [...new Set(devs.flatMap(d => [...Object.values(d.pins), d.bulk].filter(Boolean)))];
+  const mos = devs.filter(d => d.kind === "mos");
+  let power = options.power || nets.filter(isPowerName);
+  const ground = options.ground || nets.filter(isGroundName);
+  const unsure = [];
+  for (const d of mos) {
+    const key = d.model.toLowerCase();
+    let kind = options.models?.[d.model] || parsed.models[key]
+      || (looksPmos(d.model) ? "pmos" : looksNmos(d.model) ? "nmos" : null);
+    if (!kind) {
+      kind = power.includes(d.bulk) ? "pmos" : "nmos";
+      if (!power.includes(d.bulk) && !ground.includes(d.bulk) && !unsure.includes(d.model)) unsure.push(d.model);
+    }
+    used[d.model] = d.kind = kind;
+  }
+  if (!power.length && !options.power)
+    power = [...new Set(mos.filter(d => d.kind === "pmos" && d.bulk && d.bulk !== d.pins.s).map(d => d.bulk))];
+
+  // Test-bench sources from a net to ground: show the net as a port instead.
+  const ports = new Set(cell.ports.filter(p => !power.includes(p) && !ground.includes(p)));
+  const keep = devs.filter(d => {
+    if (d.kind !== "vsrc") return true;
+    const other = ground.includes(d.pins.n) ? d.pins.p : ground.includes(d.pins.p) ? d.pins.n : null;
+    if (!other) return true;
+    hidden.push(d.name);
+    if (!power.includes(other) && !ground.includes(other)) ports.add(other);
+    return false;
+  });
+  const pinsOf = {};
+  for (const d of keep) for (const [pin, n] of Object.entries(d.pins)) (pinsOf[n] ??= []).push(pin);
+  for (const n of Object.keys(pinsOf)) {
+    if (power.includes(n) || ground.includes(n)) continue;
+    if (pinsOf[n].every(p => p === "g") || /(^|\.|_)v?o(ut)?[pnm+-]?$|out/i.test(n)) ports.add(n);
+  }
+  for (const p of [...ports]) if (!pinsOf[p]) ports.delete(p);
+  if (options.ports) for (const [n, on] of Object.entries(options.ports)) if (on && pinsOf[n]) ports.add(n); else ports.delete(n);
+
+  const bulk = keep.filter(d => d.bulk && d.bulk !== d.pins.s && !(d.kind === "pmos" ? power : ground).includes(d.bulk));
+  return { devs: keep, power, ground, ports: [...ports], models: used, skipped, hidden, unsure, bulk,
+    nets: Object.keys(pinsOf).filter(n => !power.includes(n) && !ground.includes(n)) };
+}
+
+// --------------------------------------------------------------- geometry
+const isMos = d => d.kind === "nmos" || d.kind === "pmos";
+const ROT = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+const SIDE = { left: [-1, 0], right: [1, 0], up: [0, 1], down: [0, -1] };
+const gateSide = d => d.mirror ? 1 : -1;        // the gate is on the left unless mirrored
+
+// Mosfets: source and drain at x, 2 above and below; gate 2 to the side.
+function pinPos(d) {
+  if (d.kind === "port") return { port: [d.x, d.y] };
+  if (isMos(d)) {
+    const drainUp = (d.kind === "nmos") !== !!d.flip;
+    return { d: [d.x, d.y + (drainUp ? 2 : -2)], g: [d.x + 2 * gateSide(d), d.y], s: [d.x, d.y + (drainUp ? -2 : 2)] };
+  }
+  const [dx, dy] = ROT[d.rot || 0];
+  return { p: [d.x + 2 * dx, d.y + 2 * dy], n: [d.x - 2 * dx, d.y - 2 * dy] };
+}
+const isVertical = d => isMos(d) || (d.rot || 0) % 2 === 0;
+
+function bounds(d) {
+  if (d.kind === "port") {
+    const [dx, dy] = SIDE[d.side];
+    return [d.x + Math.min(0, 3 * dx), d.y + Math.min(0, 2 * dy), d.x + Math.max(0, 3 * dx), d.y + Math.max(0, 2 * dy)];
+  }
+  if (isMos(d)) return [d.x - 2, d.y - 2, d.x + 2, d.y + 2];
+  return isVertical(d) ? [d.x - 1, d.y - 2, d.x + 2, d.y + 2] : [d.x - 2, d.y - 1, d.x + 2, d.y + 1];
+}
+const overlaps = (a, b, gap = 0) => a[0] < b[2] + gap && b[0] < a[2] + gap && a[1] < b[3] + gap && b[1] < a[3] + gap;
+
+// -------------------------------------------------------------- placement
+const COL = 8, ROW = 6, GAP = 12;
+
+class Sets {                                    // union-find
+  constructor() { this.up = new Map(); }
+  find(a) { let r = a; while (this.up.has(r)) r = this.up.get(r); return r; }
+  join(a, b) { a = this.find(a); b = this.find(b); if (a !== b) this.up.set(b, a); }
+}
+
+function place(circuit) {
+  const { devs, power, ground } = circuit;
+  const rail = n => power.includes(n) || ground.includes(n);
+  const order = new Map(devs.map((d, i) => [d, i]));
+  for (const d of devs) { d.x = d.y = 0; d.mirror = d.flip = false; d.rot = 0; }
+
+  // 1. Rows: count current-path steps up from ground and down from power.
+  const passive = devs.filter(d => !isMos(d) && d.kind !== "cap");
+  const pathPins = n => devs.reduce((c, d) => c + (d.kind === "cap" ? 0
+    : Object.entries(d.pins).filter(([, m]) => m === n).length), 0);
+  const climb = (rails, kind) => {
+    const found = new Map();
+    let front = [...rails];
+    const seen = new Set(front);
+    for (let depth = 1; front.length; depth++) {
+      const next = [];
+      for (const n of front) for (const d of devs) {
+        if (found.has(d)) continue;
+        let far = null;
+        if (d.kind === kind && d.pins.s === n) far = d.pins.d;
+        else if (passive.includes(d) && (rail(n) || pathPins(n) <= 2))
+          far = d.pins.p === n ? d.pins.n : d.pins.n === n ? d.pins.p : null;
+        if (far === null) continue;
+        found.set(d, { depth, near: n, far });
+        if (!rail(far) && !seen.has(far)) { seen.add(far); next.push(far); }
+      }
+      front = next;
+    }
+    return found;
+  };
+  const up = climb(ground, "nmos"), down = climb(power, "pmos");
+  const stack = [];                             // elements on a current path
+  for (const d of devs) {
+    const u = up.get(d), w = down.get(d);
+    if (isMos(d)) {
+      const n = d.kind === "nmos";
+      stack.push(Object.assign(d, { low: n, depth: (n ? u : w)?.depth || 1, top: n ? d.pins.d : d.pins.s, bot: n ? d.pins.s : d.pins.d }));
+    } else if (u || w) {
+      const low = !w || (u && u.depth <= w.depth), at = low ? u : w;
+      Object.assign(d, { low, depth: at.depth, top: low ? at.far : at.near, bot: low ? at.near : at.far });
+      d.rot = d.pins.p === d.top ? 0 : 2;
+      stack.push(d);
+    }
+  }
+  const caps = devs.filter(d => !stack.includes(d) && Object.values(d.pins).some(rail));
+  const cross = devs.filter(d => !stack.includes(d) && !caps.includes(d));
+
+  // Chains of coupling parts (such as Rz and Cc) share one horizontal track.
+  const chains = [], taken = new Set();
+  const link = (n, me) => {
+    const at = devs.filter(d => d !== me && Object.values(d.pins).includes(n));
+    return at.length === 1 && cross.includes(at[0]) && !taken.has(at[0]) && !circuit.ports.includes(n) ? at[0] : null;
+  };
+  for (const d of cross) {
+    if (taken.has(d)) continue;
+    taken.add(d);
+    const chain = { parts: [d], a: d.pins.p, b: d.pins.n };
+    for (let e; (e = link(chain.b, chain.parts[chain.parts.length - 1]));) {
+      taken.add(e); chain.parts.push(e); chain.b = e.pins.p === chain.b ? e.pins.n : e.pins.p;
+    }
+    for (let e; (e = link(chain.a, chain.parts[0]));) {
+      taken.add(e); chain.parts.unshift(e); chain.a = e.pins.p === chain.a ? e.pins.n : e.pins.p;
+    }
+    chains.push(chain);
+  }
+
+  const lowRows = Math.max(0, ...stack.filter(d => d.low).map(d => d.depth));
+  const highRows = Math.max(0, ...stack.filter(d => !d.low).map(d => d.depth));
+  const extra = 4 * chains.length;
+  const midY = (lowRows - 1) * ROW + 4;         // free track between the two halves
+  const rowY = d => d.low ? (d.depth - 1) * ROW : (lowRows + highRows - d.depth) * ROW + 2 + extra;
+  for (const d of stack) d.y = rowY(d);
+
+  // 2. Columns: join an element to the one carrying its current.
+  const cols = new Sets(), blocks = new Sets(), centers = [];
+  const members = c => stack.filter(d => cols.find(d) === cols.find(c));
+  const joinCol = (a, b) => {
+    if (cols.find(a) === cols.find(b)) return;
+    const ys = new Set(members(a).map(d => d.y));
+    if (!members(b).some(d => ys.has(d.y))) cols.join(a, b);
+  };
+  const prefer = list => list.some(isMos) ? list.filter(isMos) : list;
+  const nets = [...new Set(stack.flatMap(d => [d.top, d.bot]))].filter(n => !rail(n));
+  for (const n of nets) {
+    const above = prefer(stack.filter(d => d.bot === n)), below = prefer(stack.filter(d => d.top === n));
+    const pairUp = above.length > 1 && above.every(d => d.kind === "nmos");
+    const pairDown = below.length > 1 && below.every(d => d.kind === "pmos");
+    if (pairUp || pairDown) {
+      const pair = pairUp ? above : below, one = pairUp ? below : above;
+      pair.forEach(d => blocks.join(pair[0], d));
+      if (one.length) { centers.push([one[0], pair]); blocks.join(pair[0], one[0]); }
+    } else if (above.length && below.length) {
+      const a = above[0];
+      joinCol(a, below.find(b => b.kind === a.kind) || below[0]);
+    }
+  }
+  const colIds = [...new Set(stack.map(d => cols.find(d)))];
+  const centerOf = new Map();
+  for (const [one, pair] of centers)
+    if (!pair.some(d => cols.find(d) === cols.find(one))) centerOf.set(cols.find(one), pair.map(d => cols.find(d)));
+  for (const c of colIds) for (const d of members(c)) blocks.join(c, d);
+
+  // 3. Blocks, ordered so that signals run left to right.
+  const blockIds = [...new Set(colIds.map(c => blocks.find(c)))];
+  const inBlock = b => stack.filter(d => blocks.find(d) === b);
+  const first = b => Math.min(...inBlock(b).map(d => order.get(d)));
+  const drives = (a, b) => {
+    const outs = new Set(inBlock(a).flatMap(d => isMos(d) ? [d.pins.d] : []).filter(n => !rail(n)));
+    return inBlock(b).some(d => isMos(d) ? outs.has(d.pins.g) : false)
+      || (inBlock(b).every(d => !isMos(d)) && inBlock(b).some(d => outs.has(d.top) || outs.has(d.bot)));
+  };
+  const sorted = [], todo = [...blockIds];
+  while (todo.length) {
+    const load = b => todo.filter(a => a !== b && drives(a, b)).length;
+    todo.sort((a, b) => load(a) - load(b) || first(a) - first(b));
+    sorted.push(todo.shift());
+  }
+
+  const isDiode = d => isMos(d) && d.pins.g === d.pins.d;
+  const blockOfNet = n => sorted.findLastIndex(b => inBlock(b).some(d => Object.values(d.pins).includes(n)));
+  const setX = (c, x) => members(c).forEach(d => { d.x = x; });
+  let cursor = 0;
+  sorted.forEach((b, i) => {
+    const inside = colIds.filter(c => blocks.find(c) === b), outer = inside.filter(c => !centerOf.has(c));
+    const rank = c => members(c).some(isDiode) ? 0 : 1;
+    const place = c => Math.min(...members(c).map(d => order.get(d)));
+    outer.sort((p, q) => rank(p) - rank(q) || place(p) - place(q));
+    if (!outer.length) outer.push(...inside);
+    outer.forEach((c, k) => setX(c, cursor + k * COL));
+    cursor += (outer.length - 1) * COL;
+    for (const c of inside) if (!outer.includes(c)) {
+      const xs = centerOf.get(c).map(p => members(p)[0].x);
+      setX(c, Math.round(xs.reduce((s, x) => s + x, 0) / xs.length));
+    }
+    for (const d of caps) {
+      const n = Object.values(d.pins).find(m => !rail(m));
+      if (n === undefined ? i > 0 : Math.max(0, blockOfNet(n)) !== i) continue;
+      cursor += 8;
+      const toGround = Object.values(d.pins).some(m => ground.includes(m));
+      d.x = cursor;
+      d.y = toGround ? 0 : (lowRows + highRows - 1) * ROW + 2 + extra;
+      d.rot = (toGround ? ground : power).includes(d.pins.n) === toGround ? 0 : 2;
+    }
+    const room = chains.filter(c => Math.min(blockOfNet(c.a), blockOfNet(c.b)) === i).map(c => 6 * c.parts.length + 10);
+    cursor += Math.max(GAP, ...room);
+  });
+  if (!sorted.length) caps.forEach((d, i) => { d.x = 6 * i; });
+
+  const netX = n => {
+    const at = stack.filter(d => d.top === n || d.bot === n);
+    const use = at.length ? at : stack.filter(d => d.pins.g === n);
+    return use.length ? use.reduce((s, d) => s + d.x, 0) / use.length : 0;
+  };
+  chains.forEach((chain, i) => {
+    if (netX(chain.a) > netX(chain.b)) { chain.parts.reverse(); [chain.a, chain.b] = [chain.b, chain.a]; }
+    const mid = Math.round((netX(chain.a) + netX(chain.b)) / 2), n = chain.parts.length;
+    let left = chain.a;
+    chain.parts.forEach((d, k) => {
+      d.x = mid - 3 * (n - 1) + 6 * k;
+      d.y = midY + 4 * i;
+      d.rot = d.pins.p === left ? 3 : 1;
+      left = d.pins.p === left ? d.pins.n : d.pins.p;
+    });
+  });
+
+  // 4. Which way each gate faces.
+  const mos = stack.filter(isMos);
+  for (const d of mos) {
+    const pair = mos.filter(e => e.kind === d.kind && e.pins.s === d.pins.s && !rail(d.pins.s));
+    const coupled = pair.some(e => e !== d && e.pins.d === d.pins.g);
+    const sameGate = mos.filter(e => e !== d && e.pins.g === d.pins.g && e.x !== d.x && e.y === d.y);
+    const mean = list => list.reduce((s, e) => s + e.x, 0) / list.length;
+    if (pair.length > 1 && !coupled && !sameGate.length) d.mirror = d.x > mean(pair);
+    else {
+      const drivers = sameGate.length ? sameGate
+        : stack.filter(e => e.x !== d.x && (e.top === d.pins.g || e.bot === d.pins.g));
+      d.mirror = drivers.length > 0 && mean(drivers) > d.x;
+    }
+  }
+
+  // 5. Separate anything that still overlaps, then add ports.
+  const done = [];
+  for (const d of devs) {
+    while (done.some(e => overlaps(bounds(d), bounds(e), 1))) d.x += 4;
+    done.push(d);
+    delete d.top; delete d.bot; delete d.low; delete d.depth;
+  }
+  circuit.portDevs = [];
+  for (const n of circuit.ports) addPort(circuit, n, midY + extra);
+  return circuit;
+}
+
+function addPort(circuit, net, trackY) {
+  const { devs, portDevs } = circuit;
+  const at = devs.flatMap(d => Object.entries(d.pins).filter(([, m]) => m === net)
+    .map(([pin]) => ({ d, pin, pos: pinPos(d)[pin] })));
+  const gates = at.filter(p => p.pin === "g"), chan = at.filter(p => p.pin !== "g");
+  const mean = list => Math.round(list.reduce((s, v) => s + v, 0) / list.length);
+  let side, x, y;
+  if (!chan.length) {
+    const sides = new Set(gates.map(g => gateSide(g.d)));
+    const xs = gates.map(g => g.pos[0]);
+    y = mean(gates.map(g => g.pos[1]));
+    if (sides.size > 1) { side = "up"; x = mean(xs); }   // on the line between the gates
+    else if (sides.has(1)) { side = "right"; x = Math.max(...xs) + 2; }
+    else { side = "left"; x = Math.min(...xs) - 2; }
+  } else {
+    const ys = chan.map(p => p.pos[1]), xs = at.map(p => p.pos[0]);
+    const lo = Math.min(...ys), hi = Math.max(...ys);
+    y = trackY !== undefined && lo <= trackY && trackY <= hi ? trackY : hi;
+    // The left output of a differential pair goes left; everything else goes right.
+    const twin = c => devs.some(d => d.kind === c.d.kind && isMos(d) && d !== c.d && d.y === c.d.y
+      && d.x > c.d.x && d.x - c.d.x <= COL && d.pins.d !== net && circuit.ports.includes(d.pins.d));
+    const fets = chan.filter(c => isMos(c.d));
+    side = fets.length && fets.every(twin) ? "left" : "right";
+    x = side === "left" ? Math.min(...xs) - 4 : Math.max(...xs) + 4;
+  }
+  const port = { name: net, kind: "port", side, x, y, pins: { port: net } };
+  const clash = () => [...devs, ...portDevs].some(e => overlaps(bounds(port), bounds(e), 1));
+  for (let i = 0; i < 40 && clash(); i++) { port.x += SIDE[side][0]; port.y += SIDE[side][1]; }
+  portDevs.push(port);
+}
+
+// ---------------------------------------------------------------- routing
+const key = (x, y) => (x + 5000) * 10000 + y + 5000;
+
+function route(circuit, tagNets = new Set()) {
+  const { power, ground } = circuit;
+  const all = [...circuit.devs, ...circuit.portDevs];
+  const blocked = new Set(), soft = new Set(), pinAt = new Map(), pins = new Map();
+  const drawing = { segs: [], dots: [], grounds: [], bars: [], rails: [], tags: [], failed: [] };
+  const block = (x1, y1, x2, y2, set = blocked) => {
+    for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++)
+      for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) set.add(key(x, y));
+  };
+  for (const d of all) {
+    const pos = pinPos(d);
+    if (isMos(d)) {
+      const s = gateSide(d);
+      block(d.x, d.y - 1, d.x + 2 * s, d.y + 1);
+      block(d.x - s, d.y - 1, d.x - 3 * s, d.y + 1, soft);
+    } else if (d.kind !== "port") {
+      block(d.x - 1, d.y - 1, d.x + 1, d.y + 1);
+      if (isVertical(d)) block(d.x + 2, d.y, d.x + 3, d.y, soft);
+    } else {
+      const [dx, dy] = SIDE[d.side];
+      block(d.x + dx, d.y + dy, d.x + (dx ? 3 * dx : 1), d.y + (dy ? 2 * dy : 0));
+    }
+    for (const [pin, net] of Object.entries(d.pins)) {
+      const p = { dev: d, pin, net, x: pos[pin][0], y: pos[pin][1] };
+      const k = key(p.x, p.y);
+      if (pinAt.has(k) && pinAt.get(k) !== net) drawing.failed.push(net);
+      pinAt.set(k, net);
+      if (!pins.has(net)) pins.set(net, []);
+      pins.get(net).push(p);
+    }
+  }
+  const across = new Map(), along = new Map(), nodes = new Map();   // horizontal, vertical, corner -> net
+  const used = k => across.has(k) || along.has(k) || nodes.has(k);
+  const mark = (net, pts) => {
+    for (let i = 1; i < pts.length; i++) {
+      const [x1, y1] = pts[i - 1], [x2, y2] = pts[i];
+      const map = y1 === y2 ? across : along;
+      for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++)
+        for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) map.set(key(x, y), net);
+      if (x1 !== x2 || y1 !== y2) drawing.segs.push({ net, a: [x1, y1], b: [x2, y2] });
+    }
+    for (const [x, y] of pts) nodes.set(key(x, y), net);
+  };
+
+  // Supplies. A symbol needs free space, so step sideways when a body is in the way.
+  const clearTo = (x, y1, y2, net) => {
+    for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) {
+      const k = key(x, y);
+      if (y !== y1 && (blocked.has(k) || used(k) || (pinAt.has(k) && pinAt.get(k) !== net))) return false;
+    }
+    return true;
+  };
+  const symbol = (p, dir) => {
+    const s = isMos(p.dev) ? -gateSide(p.dev) : 1;
+    for (const dx of [0, s, -s, 2 * s, -2 * s]) {
+      const free = (x, y) => {
+        const k = key(x, y);
+        return !blocked.has(k) && !used(k) && !pinAt.has(k);
+      };
+      let ok = free(p.x + dx - 1, p.y + dir) && free(p.x + dx + 1, p.y + dir)
+        && clearTo(p.x + dx, p.y, p.y + 2 * dir, p.net);
+      for (let i = Math.sign(dx); ok && i !== dx + Math.sign(dx); i += Math.sign(dx)) ok = free(p.x + i, p.y);
+      if (!ok) continue;
+      const end = [p.x + dx, p.y + dir];
+      mark(p.net, dx ? [[p.x, p.y], [p.x + dx, p.y], end] : [[p.x, p.y], end]);
+      block(end[0] - 1, end[1], end[0] + 1, end[1] + dir);
+      return end;
+    }
+    return [p.x, p.y];
+  };
+  for (const net of ground) for (const p of pins.get(net) || []) {
+    const [x, y] = symbol(p, -1);
+    drawing.grounds.push({ x, y, net });
+  }
+  // The rail runs above everything, so that it cannot touch another part's pin.
+  let railY = Math.max(Math.max(-Infinity, ...power.flatMap(n => (pins.get(n) || []).map(p => p.y))) + 2,
+    Math.max(...all.map(d => bounds(d)[3])) + 1);
+  for (const net of power) {
+    const list = pins.get(net) || [];
+    const onRail = list.filter(p => railY - p.y <= 6 && clearTo(p.x, p.y, railY, net)
+      && !blocked.has(key(p.x, p.y + 1)));
+    for (const p of list) if (!onRail.includes(p)) {
+      const [x, y] = symbol(p, 1);
+      drawing.bars.push({ x, y, net });
+    }
+    if (!onRail.length) continue;
+    const xs = onRail.map(p => p.x), x1 = Math.min(...xs) - 1, x2 = Math.max(...xs) + 1;
+    for (const p of onRail) mark(net, [[p.x, p.y], [p.x, railY]]);
+    for (let x = x1; x <= x2; x++) nodes.set(key(x, railY), net);
+    block(x2 + 1, railY, x2 + 4, railY);
+    drawing.rails.push({ x1, x2, y: railY, net });
+    railY += 3;
+  }
+
+  const tag = p => {
+    const d = p.dev;
+    let side = p.pin === "g" ? (gateSide(d) > 0 ? "right" : "left") : isVertical(d)
+      ? (isMos(d) && gateSide(d) > 0 ? "left" : "right") : p.x > d.x ? "right" : "left";
+    drawing.tags.push({ x: p.x, y: p.y, net: p.net, side });
+    nodes.set(key(p.x, p.y), p.net);
+    const dx = SIDE[side][0];
+    for (let i = 1; i <= 3; i++) soft.add(key(p.x + i * dx, p.y));
+  };
+  const signal = [...pins.keys()].filter(n => !power.includes(n) && !ground.includes(n));
+  for (const n of signal) if (tagNets.has(n)) pins.get(n).filter(p => p.pin !== "port").forEach(tag);
+
+  // Everything else: join pins one at a time by the cheapest path.
+  const xs = all.flatMap(d => [bounds(d)[0], bounds(d)[2]]), ys = all.flatMap(d => [bounds(d)[1], bounds(d)[3]]);
+  const box = [Math.min(...xs) - 5, Math.min(...ys) - 5, Math.max(...xs) + 5, Math.max(...ys) + 5];
+  const floor = Math.min(...drawing.grounds.map(g => g.y + 1));   // avoid going below the grounds
+  const foreign = (map, k, net) => map.has(k) && map.get(k) !== net;
+  const connect = (net, tree, targets) => {
+    const best = new Map(), heap = new Heap();
+    const push = (cost, x, y, dir, from) => {
+      const id = key(x, y) * 4 + dir;
+      if (cost < (best.get(id)?.cost ?? Infinity)) { best.set(id, { cost, x, y, dir, from }); heap.push(cost, id); }
+    };
+    for (const [x, y] of tree.values()) {
+      const k = key(x, y);
+      if (!foreign(across, k, net) && !foreign(along, k, net)) for (let dir = 0; dir < 4; dir++) push(0, x, y, dir, null);
+    }
+    for (let item; (item = heap.pop());) {
+      const cur = best.get(item.id);
+      if (item.cost > cur.cost) continue;
+      const k0 = key(cur.x, cur.y);
+      if (targets.has(k0) && cur.from) {
+        const pts = [[cur.x, cur.y]];
+        for (let c = cur; c.from !== null;) {
+          const prev = best.get(c.from);
+          if (prev.dir !== c.dir || prev.from === null) pts.push([prev.x, prev.y]);
+          c = prev;
+        }
+        return { pts: pts.reverse(), cost: cur.cost };
+      }
+      const crossing = foreign(across, k0, net) || foreign(along, k0, net);
+      for (let dir = 0; dir < 4; dir++) {
+        const turn = dir !== cur.dir;
+        if (turn && (crossing || (cur.dir + 2) % 4 === dir)) continue;
+        const [dx, dy] = ROT[dir], x = cur.x + dx, y = cur.y + dy, k = key(x, y);
+        if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) continue;
+        if (pinAt.has(k) ? pinAt.get(k) !== net : blocked.has(k)) continue;
+        // Never run on top of another net, and only cross it away from its corners.
+        if (foreign(dy ? along : across, k, net) || foreign(nodes, k, net)) continue;
+        const cross = foreign(dy ? across : along, k, net);
+        push(cur.cost + 1 + (turn && cur.from !== null ? 4 : 0) + (cross ? 9 : 0) + (soft.has(k) ? 4 : 0) + (y < floor ? 2 : 0), x, y, dir,
+          key(cur.x, cur.y) * 4 + cur.dir);
+      }
+    }
+    return null;
+  };
+  const span = n => {
+    const p = pins.get(n), x = p.map(q => q.x), y = p.map(q => q.y);
+    return Math.max(...x) - Math.min(...x) + Math.max(...y) - Math.min(...y);
+  };
+  const attempt = (net, start) => {
+    const tree = new Map([[key(start.x, start.y), [start.x, start.y]]]);
+    const left = new Map(pins.get(net).map(p => [key(p.x, p.y), p])), paths = [];
+    left.delete(key(start.x, start.y));
+    let cost = 0;
+    while (left.size) {
+      const found = connect(net, tree, left);
+      if (!found) { cost += 1e6; break; }
+      const path = found.pts;
+      cost += found.cost;
+      paths.push(path);
+      for (let i = 1; i < path.length; i++) {
+        const [x1, y1] = path[i - 1], [x2, y2] = path[i];
+        const dx = Math.sign(x2 - x1), dy = Math.sign(y2 - y1);
+        for (let x = x1, y = y1; ; x += dx, y += dy) {
+          tree.set(key(x, y), [x, y]); left.delete(key(x, y));
+          if (x === x2 && y === y2) break;
+        }
+      }
+    }
+    return { start, left, paths, cost };
+  };
+  for (const net of signal.filter(n => !tagNets.has(n)).sort((a, b) => span(a) - span(b))) {
+    const starts = pins.get(net).slice(0, 8);
+    const best = starts.map(p => attempt(net, p)).reduce((a, b) => b.cost < a.cost ? b : a);
+    best.paths.forEach(path => mark(net, path));
+    if (best.left.size) {                       // no way through: join by name instead
+      drawing.failed.push(net);
+      [best.start, ...best.left.values()].filter(p => p.pin !== "port").forEach(tag);
+    }
+  }
+
+  // A dot wherever three or more ends meet.
+  const ends = new Map();
+  const count = (net, x, y, n) => {
+    const k = key(x, y), e = ends.get(k) || { net, x, y, n: 0 };
+    e.n += n; ends.set(k, e);
+  };
+  const spots = new Map();
+  for (const s of drawing.segs) for (const p of [s.a, s.b]) spots.set(key(...p) + "|" + s.net, [s.net, ...p]);
+  for (const [net, list] of pins) for (const p of list) spots.set(key(p.x, p.y) + "|" + net, [net, p.x, p.y]);
+  for (const [net, x, y] of spots.values()) {
+    for (const s of drawing.segs) {
+      if (s.net !== net || !onSeg(s, x, y)) continue;
+      const atEnd = (s.a[0] === x && s.a[1] === y) || (s.b[0] === x && s.b[1] === y);
+      count(net, x, y, atEnd ? 1 : 2);
+    }
+    for (const p of pins.get(net)) if (p.pin !== "port" && p.x === x && p.y === y) count(net, x, y, 1);
+  }
+  drawing.dots = [...ends.values()].filter(e => e.n > 2 && !drawing.rails.some(r => r.net === e.net && r.y === e.y));
+  drawing.segs = mergeSegs(drawing.segs);
+  return drawing;
+}
+
+const onSeg = (s, x, y) => x >= Math.min(s.a[0], s.b[0]) && x <= Math.max(s.a[0], s.b[0])
+  && y >= Math.min(s.a[1], s.b[1]) && y <= Math.max(s.a[1], s.b[1]);
+
+function mergeSegs(segs) {                      // join straight pieces that touch end to end
+  const out = [];
+  for (const flat of [true, false]) {
+    const lines = new Map();
+    for (const s of segs) {
+      if ((s.a[1] === s.b[1]) !== flat) continue;
+      const id = s.net + "\n" + (flat ? s.a[1] : s.a[0]);
+      if (!lines.has(id)) lines.set(id, []);
+      lines.get(id).push([s.a[flat ? 0 : 1], s.b[flat ? 0 : 1]].sort((p, q) => p - q));
+    }
+    for (const [id, list] of lines) {
+      const [net, at] = [id.slice(0, id.lastIndexOf("\n")), Number(id.slice(id.lastIndexOf("\n") + 1))];
+      list.sort((p, q) => p[0] - q[0]);
+      let cur = null;
+      const flush = () => cur && out.push(flat ? { net, a: [cur[0], at], b: [cur[1], at] } : { net, a: [at, cur[0]], b: [at, cur[1]] });
+      for (const [lo, hi] of list) {
+        if (cur && lo <= cur[1]) cur[1] = Math.max(cur[1], hi);
+        else { flush(); cur = [lo, hi]; }
+      }
+      flush();
+    }
+  }
+  return out;
+}
+
+class Heap {
+  constructor() { this.a = []; }
+  push(cost, id) {
+    const a = this.a;
+    let i = a.push({ cost, id }) - 1;
+    for (let p; i && a[p = (i - 1) >> 1].cost > a[i].cost; i = p) [a[p], a[i]] = [a[i], a[p]];
+  }
+  pop() {
+    const a = this.a, top = a[0], last = a.pop();
+    if (a.length) {
+      a[0] = last;
+      for (let i = 0; ;) {
+        let c = 2 * i + 1;
+        if (c >= a.length) break;
+        if (c + 1 < a.length && a[c + 1].cost < a[c].cost) c++;
+        if (a[c].cost >= a[i].cost) break;
+        [a[c], a[i]] = [a[i], a[c]]; i = c;
+      }
+    }
+    return top;
+  }
+}
+
+// ------------------------------------------------------------ verification
+// Read the connections back from the lines alone, ignoring which net each line
+// was drawn for, and compare them with the netlist.
+function verify(circuit, drawing) {
+  const sets = new Sets(), { segs } = drawing;
+  const same = (p, q) => p[0] === q[0] && p[1] === q[1];
+  const touch = (id, x, y) => segs.forEach((s, i) => { if (onSeg(s, x, y)) sets.join("s" + i, id); });
+  segs.forEach((s, i) => segs.forEach((t, j) => {
+    if (i < j && (onSeg(t, ...s.a) || onSeg(t, ...s.b) || onSeg(s, ...t.a) || onSeg(s, ...t.b))) sets.join("s" + i, "s" + j);
+  }));
+  drawing.dots.forEach((d, i) => touch("dot" + i, d.x, d.y));
+  const found = [];
+  for (const d of [...circuit.devs, ...circuit.portDevs]) for (const [pin, [x, y]] of Object.entries(pinPos(d)))
+    found.push({ id: d.name + "." + pin, at: [x, y], net: d.pins[pin] });
+  found.forEach((p, i) => {
+    touch(p.id, ...p.at);
+    for (let j = 0; j < i; j++) if (same(p.at, found[j].at)) sets.join(p.id, found[j].id);
+  });
+  // Symbols with the same name are connected without a wire.
+  const named = (n, x, y) => {
+    touch("name:" + n, x, y);
+    for (const p of found) if (same(p.at, [x, y])) sets.join(p.id, "name:" + n);
+  };
+  drawing.grounds.forEach(g => named(g.net, g.x, g.y));
+  drawing.bars.forEach(b => named(b.net, b.x, b.y));
+  drawing.tags.forEach(t => named(t.net, t.x, t.y));
+  for (const p of circuit.portDevs) named(p.name, p.x, p.y);
+  for (const r of drawing.rails) segs.forEach((s, i) => {
+    for (const [x, y] of [s.a, s.b]) if (y === r.y && x >= r.x1 && x <= r.x2) sets.join("s" + i, "name:" + r.net);
+  });
+  const errors = [], group = new Map(), netGroup = new Map();
+  for (const p of found) {
+    const g = sets.find(p.id);
+    if (group.has(g) && group.get(g).net !== p.net) errors.push(`단락: ${p.net}와 ${group.get(g).net} (${p.id})`);
+    else if (!group.has(g)) group.set(g, p);
+    if (netGroup.has(p.net) && netGroup.get(p.net) !== g) errors.push(`끊김: ${p.net} (${p.id})`);
+    else netGroup.set(p.net, g);
+  }
+  return [...new Set(errors)];
+}
+
+// ----------------------------------------------------------------- output
+// "M1" -> M with subscript 1, "vinp" -> V with subscript INP.
+function nameParts(name, isNet) {
+  name = name.replace(/!$/, "");
+  const m = isNet ? name.match(/^([vi])([a-z0-9+-]+)$/i) : name.match(/^([a-z])([a-z0-9]+)$/i);
+  if (!m) return [name, ""];
+  if (isNet && /^(i|in)$/i.test(name)) return [name, ""];
+  return isNet ? [m[1].toUpperCase(), m[2].toUpperCase()] : [m[1].toUpperCase(), m[2]];
+}
+
+// Texts are computed once and used by both the SVG and the schemdraw code.
+function texts(circuit, drawing, showValues) {
+  const out = [];
+  const add = (owner, x, y, align, name, isNet, value) =>
+    out.push({ owner, x, y, align, parts: nameParts(name, isNet), value: showValues && value ? value : "" });
+  for (const d of circuit.devs) {
+    if (isMos(d)) add(d, d.x - 0.5 * gateSide(d), d.y, gateSide(d) < 0 ? "left" : "right", d.name, false, d.value);
+    else if (isVertical(d)) add(d, d.x + (d.kind.endsWith("src") ? 1.3 : 0.8), d.y, "left", d.name, false, d.value);
+    else out.push({ owner: d, x: d.x, y: d.y + (d.kind.endsWith("src") ? 1.6 : 1.3), align: "center",
+      parts: nameParts(d.name), value: showValues ? d.value : "", above: true });
+  }
+  const side = (owner, x, y, s, net, gap) => add(owner, x + gap * SIDE[s][0], y + 1.6 * gap * SIDE[s][1],
+    { left: "right", right: "left", up: "center", down: "center" }[s], net, true);
+  for (const p of circuit.portDevs) side(p, p.x, p.y, p.side, p.name, 0.5);
+  for (const t of drawing.tags) side(null, t.x, t.y, t.side, t.net, 0.3);
+  for (const r of drawing.rails) side(null, r.x2, r.y, "right", r.net, 0.4);
+  for (const b of drawing.bars) side(null, b.x, b.y, "up", b.net, 0.55);
+  const plain = new Set(drawing.grounds.map(g => g.net)).size < 2;
+  for (const g of drawing.grounds) if (!plain) side(null, g.x + 0.8, g.y - 0.4, "right", g.net, 0.3);
+  return out;
+}
+
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const U = 20;                                   // pixels per half unit
+
+function symbolPath(d) {                        // in half units, y up, around (0, 0)
+  const line = (...p) => "M" + p.map(([x, y]) => `${+(x * U).toFixed(2)} ${+(-y * U).toFixed(2)}`).join("L");
+  if (isMos(d)) {
+    const g = gateSide(d), up = d.kind === "nmos" ? (d.flip ? 1 : -1) : (d.flip ? -1 : 1);   // source end
+    const y = 0.83 * up, tip = d.kind === "nmos" ? 0.06 * g : 0.66 * g, back = d.kind === "nmos" ? 0.56 * g : 0.16 * g;
+    return { stroke: line([0, 2], [0, .83], [.72 * g, .83]) + line([.72 * g, -.83], [0, -.83], [0, -2]) + line([g, 0], [2 * g, 0]),
+      heavy: line([.72 * g, 1.02], [.72 * g, -1.02]) + line([g, .72], [g, -.72]),
+      fill: line([tip, y], [back, y + .2], [back, y - .2]) + "Z" };
+  }
+  const [dx, dy] = ROT[d.rot || 0];
+  const at = (a, c = 0) => [a * dx - c * dy, a * dy + c * dx];   // along p, across
+  const wires = e => line(at(2), at(e)) + line(at(-e), at(-2));
+  if (d.kind === "res") return { stroke: line(at(2), at(1), ...[1, -1, 1, -1, 1, -1].map((s, i) =>
+    at(1 - (i + .5) / 3, .5 * s)), at(-1), at(-2)) };
+  if (d.kind === "cap") return { stroke: wires(.17), heavy: line(at(.17, .7), at(.17, -.7)) + line(at(-.17, .7), at(-.17, -.7)) };
+  if (d.kind === "ind") {
+    let p = line(at(2), at(1));
+    for (let i = 1; i <= 4; i++) p += `A${U / 4} ${U / 4} 0 0 1 ${at(1 - i / 2).map((v, j) => (j ? -v : v) * U).join(" ")}`;
+    return { stroke: p + line(at(-1), at(-2)) };
+  }
+  const circle = `M${-U} 0a${U} ${U} 0 1 0 ${2 * U} 0a${U} ${U} 0 1 0 ${-2 * U} 0`;
+  if (d.kind === "isrc") return { stroke: wires(1) + circle + line(at(.5), at(-.3)),
+    fill: line(at(-.6), at(-.1, .2), at(-.1, -.2)) + "Z" };
+  return { stroke: wires(1) + circle + line([.5 * dx - .2, .5 * dy], [.5 * dx + .2, .5 * dy])
+    + line([.5 * dx, .5 * dy - .2], [.5 * dx, .5 * dy + .2]) + line([-.5 * dx - .2, -.5 * dy], [-.5 * dx + .2, -.5 * dy]) };
+}
+
+function extent(circuit, drawing) {
+  const xs = [], ys = [];
+  const add = (x, y) => { xs.push(x); ys.push(y); };
+  for (const d of [...circuit.devs, ...circuit.portDevs]) { const b = bounds(d); add(b[0], b[1]); add(b[2], b[3]); }
+  for (const s of drawing.segs) { add(...s.a); add(...s.b); }
+  for (const r of drawing.rails) { add(r.x1, r.y); add(r.x2 + 3, r.y); }
+  for (const g of drawing.grounds) add(g.x, g.y - 1);
+  for (const b of drawing.bars) add(b.x, b.y + 2);
+  if (!xs.length) add(0, 0);
+  return [Math.min(...xs) - 2, Math.min(...ys) - 1, Math.max(...xs) + 2, Math.max(...ys) + 1];
+}
+
+function toSvg(circuit, drawing, { showValues = false, selected = null, view = null, editing = false } = {}) {
+  const [x1, y1, x2, y2] = view || extent(circuit, drawing);
+  const X = x => +(x * U).toFixed(2), Y = y => +(-y * U).toFixed(2);
+  const W = (x2 - x1) * U, H = (y2 - y1) * U;
+  const all = texts(circuit, drawing, showValues);
+  const text = t => {
+    const two = t.value ? (t.above ? -15 : -8) : 0;
+    const anchor = { left: "start", right: "end", center: "middle" }[t.align];
+    const [base, sub] = t.parts;
+    return `<text x="${X(t.x)}" y="${Y(t.y) + 6 + two}" text-anchor="${anchor}"><tspan font-style="${sub ? "italic" : "normal"}">${esc(base)}</tspan>`
+      + (sub ? `<tspan dy="5" font-size="14">${esc(sub)}</tspan>` : "") + "</text>"
+      + (t.value ? `<text x="${X(t.x)}" y="${Y(t.y) + 6 + two + 17}" text-anchor="${anchor}" font-size="14">${esc(t.value)}</text>` : "");
+  };
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${X(x1)} ${Y(y2)} ${W} ${H}"`
+    + (editing ? "" : ` width="${W}" height="${H}"`) + ` font-family="'Times New Roman', Times, 'Nimbus Roman', 'Liberation Serif', STIXGeneral, serif" font-size="20" fill="#000">`;
+  const wire = drawing.segs.map(g => `M${X(g.a[0])} ${Y(g.a[1])}L${X(g.b[0])} ${Y(g.b[1])}`).join("")
+    + drawing.rails.map(r => `M${X(r.x1)} ${Y(r.y)}L${X(r.x2)} ${Y(r.y)}`).join("")
+    + drawing.bars.map(b => `M${X(b.x - 1)} ${Y(b.y)}L${X(b.x + 1)} ${Y(b.y)}`).join("")
+    + drawing.grounds.map(g => [[1, 0], [.65, .25], [.25, .5]].map(([w, h]) =>
+      `M${X(g.x - w)} ${Y(g.y - h)}L${X(g.x + w)} ${Y(g.y - h)}`).join("")).join("");
+  s += `<path d="${wire}" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round"/>`;
+  for (const d of drawing.dots) s += `<circle cx="${X(d.x)}" cy="${Y(d.y)}" r="3.4"/>`;
+  s += all.filter(t => !t.owner).map(text).join("");
+  for (const d of [...circuit.devs, ...circuit.portDevs]) {
+    const label = all.filter(t => t.owner === d).map(text).join("");
+    const b = bounds(d);
+    if (editing) s += `<g data-dev="${esc(d.kind === "port" ? "port:" + d.name : d.name)}" tabindex="0" role="button" aria-label="${esc(d.name)}"`
+      + `${selected === d ? ' class="sel"' : ""}><rect class="hit" fill="transparent" rx="6" x="${X(b[0]) - 8}" y="${Y(b[3]) - 8}" width="${X(b[2] - b[0]) + 16}" height="${X(b[3] - b[1]) + 16}"/>`;
+    if (d.kind === "port") s += `<circle cx="${X(d.x)}" cy="${Y(d.y)}" r="3.4" fill="#fff" stroke="#000" stroke-width="1.5"/>`;
+    else {
+      const p = symbolPath(d);
+      s += `<g transform="translate(${X(d.x)} ${Y(d.y)})"><path d="${p.stroke}" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`
+        + (p.heavy ? `<path d="${p.heavy}" fill="none" stroke="#000" stroke-width="2.6"/>` : "")
+        + (p.fill ? `<path d="${p.fill}"/>` : "") + "</g>";
+    }
+    s += label + (editing ? "</g>" : "");
+  }
+  return s + "</svg>";
+}
+
+function toSchemdraw(circuit, drawing, { showValues = false, file = "schematic" } = {}) {
+  const n = v => String(+(v / 2).toFixed(3)), pt = p => `(${n(p[0])}, ${n(p[1])})`;
+  const py = s => JSON.stringify(s).replace(/[\u007f-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+  const math = s => s.replace(/[\\{}$%#&_^]/g, "");
+  const name = ([base, sub]) => sub ? `$${math(base)}_{\\mathrm{${math(sub)}}}$` : base.replace(/\$/g, "\\$");
+  const label = t => t.value ? name(t.parts) + "\n" + t.value.replace(/\$/g, "\\$") : name(t.parts);
+  const out = [`"""Schematic generated from a netlist. Needs: pip install schemdraw matplotlib"""`,
+    "import schemdraw", "import schemdraw.elements as elm", "",
+    "schemdraw.config(fontsize=14, lw=1.1, font=\"STIXGeneral\", mathfont=\"stix\")", "", "",
+    "def fet(kind, x, y, gate, source):",
+    `    """A transistor centered at (x, y), with its gate and source on the given sides."""`,
+    "    m = kind(offset_gate=False).theta(0)",
+    `    if gate == "left":`, "        m.reverse()",
+    `    if source == ("up" if kind is elm.AnalogNFet else "down"):`, "        m.flip()",
+    "    half = 0.8333 if source == \"down\" else -0.8333",
+    `    m.anchor("drain").at((x, y + half))`,
+    "    # Short leads from the symbol to the drawing grid",
+    "    end = 1 if source == \"down\" else -1",
+    "    elm.Line().at(m.drain).to((x, y + end))",
+    "    elm.Line().at(m.source).to((x, y - end))",
+    "    elm.Line().at(m.gate).to((x + (-1 if gate == \"left\" else 1), y))", "", "",
+    "def wire(*points):", "    for a, b in zip(points, points[1:]):", "        elm.Line().at(a).to(b)", "", "",
+    `def text(x, y, label, align="left", valign="center"):`,
+    "    elm.Label().at((x, y)).label(label, loc=\"center\", halign=align, valign=valign, ofst=0)", "", "",
+    "with schemdraw.Drawing(show=False) as d:"];
+  const w = s => out.push("    " + s);
+  const all = texts(circuit, drawing, showValues);
+  const textLine = t => w(`text(${n(t.x)}, ${n(t.y)}, ${py(label(t))}, ${py(t.align)}${t.above ? ', "bottom"' : ""})`);
+  w("# Devices");
+  const KIND = { res: "Resistor", cap: "Capacitor", ind: "Inductor", isrc: "SourceI", vsrc: "SourceV" };
+  for (const d of circuit.devs) {
+    const p = pinPos(d);
+    if (isMos(d)) w(`fet(elm.Analog${d.kind === "nmos" ? "N" : "P"}Fet, ${n(d.x)}, ${n(d.y)}, `
+      + `gate=${gateSide(d) < 0 ? '"left"' : '"right"'}, source=${p.s[1] < p.d[1] ? '"down"' : '"up"'})`);
+    else {                                      // schemdraw puts + of a voltage source at its end
+      const [a, b] = d.kind === "vsrc" ? [p.n, p.p] : [p.p, p.n];
+      w(`elm.${KIND[d.kind]}().endpoints(${pt(a)}, ${pt(b)})`);
+    }
+    all.filter(t => t.owner === d).forEach(textLine);
+  }
+  const shown = new Set();
+  for (const net of [...new Set(drawing.segs.map(s => s.net))]) {
+    if (!shown.size) { out.push(""); w("# Wires"); }
+    shown.add(net);
+    w("# net " + net.replace(/[^\x20-\x7e]/g, "?"));
+    for (const s of drawing.segs.filter(q => q.net === net)) w(`wire(${pt(s.a)}, ${pt(s.b)})`);
+    for (const q of drawing.dots.filter(q => q.net === net)) w(`elm.Dot().at(${pt([q.x, q.y])})`);
+  }
+  out.push("");
+  w("# Supplies and ports");
+  for (const r of drawing.rails) w(`wire(${pt([r.x1, r.y])}, ${pt([r.x2, r.y])})`);
+  for (const b of drawing.bars) w(`wire(${pt([b.x - 1, b.y])}, ${pt([b.x + 1, b.y])})`);
+  for (const g of drawing.grounds) w(`elm.Ground(lead=False).at(${pt([g.x, g.y])})`);
+  for (const p of circuit.portDevs) w(`elm.Dot(open=True).at(${pt([p.x, p.y])})`);
+  all.filter(t => !circuit.devs.includes(t.owner)).forEach(textLine);
+  out.push("");
+  for (const ext of ["pdf", "svg"]) w(`d.save(${py(file + "." + ext)})`);
+  w(`d.save(${py(file + ".png")}, dpi=300)`);
+  return out.join("\n") + "\n";
+}
+
+function toCircuitikz(circuit, drawing, { showValues = false } = {}) {
+  const n = v => String(+(v / 2).toFixed(3)), pt = (x, y) => `(${n(x)},${n(y)})`;
+  const tex = s => s.replace(/[\\{}$%#&_^~]/g, c => ({ "\\": "\\textbackslash{}", "^": "\\^{}", "~": "\\~{}" }[c] || "\\" + c))
+    .replace(/[^\x20-\x7e]/g, "?");
+  const name = ([base, sub]) => sub ? `$${base}_{\\mathrm{${tex(sub)}}}$` : tex(base);
+  const out = ["% Schematic generated from a netlist. Compile with pdflatex, or copy the",
+    "% circuitikz environment into a paper that loads the circuitikz package.",
+    "\\documentclass[border=4pt]{standalone}", "\\usepackage[american]{circuitikz}",
+    "% \\usepackage{newtxtext,newtxmath}  % Times, to match IEEE papers",
+    "\\begin{document}", "\\begin{circuitikz}[line cap=round]",
+    "\\ctikzset{tripoles/mos style/arrows, bipoles/length=1.1cm}"];
+  const w = s => out.push("  " + s);
+  const all = texts(circuit, drawing, showValues);
+  const label = t => {
+    const align = { left: "right", right: "left", center: t.above ? "above" : "" }[t.align];
+    const body = name(t.parts) + (t.value ? `\\\\[-2pt]{\\footnotesize ${tex(t.value)}}` : "");
+    const opts = [align && align + (t.above ? "=0pt" : ""), "inner sep=0pt", t.value && "align=" + t.align].filter(Boolean);
+    w(`\\node[${opts.join(", ")}] at ${pt(t.x, t.above ? t.y - 0.3 : t.y)} {${body}};`);
+  };
+  const KIND = { res: "R", cap: "C", ind: "L", isrc: "isource", vsrc: "vsource" };
+  w("% Devices");
+  circuit.devs.forEach((d, i) => {
+    const p = pinPos(d);
+    if (isMos(d)) {
+      const style = [d.kind, d.kind === "pmos" && "nocircle", gateSide(d) > 0 && "xscale=-1", d.flip && "yscale=-1"].filter(Boolean).join(", ");
+      w(`\\node[${style}] (Q${i}) at ${pt(d.x, d.y)} {};  % ${tex(d.name)}`);
+      w(`\\draw (Q${i}.D) -- ${pt(...p.d)} (Q${i}.S) -- ${pt(...p.s)} (Q${i}.G) -- ${pt(...p.g)};`);
+    } else {
+      w(`\\draw ${pt(...p.p)} to[${KIND[d.kind]}] ${pt(...p.n)};  % ${tex(d.name)}`);
+    }
+    all.filter(t => t.owner === d).forEach(label);
+  });
+  w("% Wires");
+  for (const net of new Set(drawing.segs.map(s => s.net))) {
+    const mine = drawing.segs.filter(s => s.net === net);
+    w("\\draw " + mine.map(s => `${pt(...s.a)} -- ${pt(...s.b)}`).join(" ") + `;  % ${tex(net)}`);
+    for (const q of drawing.dots.filter(q => q.net === net)) w(`\\node[circ] at ${pt(q.x, q.y)} {};`);
+  }
+  w("% Supplies and ports");
+  for (const s of drawing.rails) w(`\\draw ${pt(s.x1, s.y)} -- ${pt(s.x2, s.y)};`);
+  for (const b of drawing.bars) w(`\\draw ${pt(b.x - 1, b.y)} -- ${pt(b.x + 1, b.y)};`);
+  for (const g of drawing.grounds) w(`\\node[tlground] at ${pt(g.x, g.y)} {};`);
+  for (const p of circuit.portDevs) w(`\\node[ocirc] at ${pt(p.x, p.y)} {};`);
+  all.filter(t => !circuit.devs.includes(t.owner)).forEach(label);
+  out.push("\\end{circuitikz}", "\\end{document}");
+  return out.join("\n") + "\n";
+}
+
+const SAMPLES = {
+  "5T OTA": `// 5-transistor OTA with test bench
+simulator lang=spectre
+include "/path/to/models.scs" section=tt
+parameters vsup=1.0 vcm=0.6
+
+VDD (vdd 0) vsource dc=vsup
+VIP (vinp 0) vsource dc=vcm mag=1
+VIN (vinn 0) vsource dc=vcm
+VBN (vb 0) vsource dc=0.45
+
+M1 (n1 vinp tail 0) nch w=4u l=100n
+M2 (vout vinn tail 0) nch w=4u l=100n
+M3 (n1 n1 vdd vdd) pch w=8u l=100n
+M4 (vout n1 vdd vdd) pch w=8u l=100n
+M5 (tail vb 0 0) nch w=4u l=200n
+CL (vout 0) capacitor c=1p
+
+ac1 ac start=1 stop=10G dec=20
+`,
+  "2단 OTA (밀러 보상)": `* Two-stage Miller OTA
+.subckt ota2 vinp vinn vout vdd vss
+IB vdd nb 10u
+M8 nb nb vss vss nch W=2u L=200n
+M5 tail nb vss vss nch W=4u L=200n
+M1 n1 vinn tail vss nch W=8u L=200n
+M2 n2 vinp tail vss nch W=8u L=200n
+M3 n1 n1 vdd vdd pch W=4u L=200n
+M4 n2 n1 vdd vdd pch W=4u L=200n
+M6 vout n2 vdd vdd pch W=16u L=200n
+M7 vout nb vss vss nch W=8u L=200n
+Rz n2 nz 2k
+Cc nz vout 1p
+.ends
+`,
+  "PMOS 입력 OTA": `subckt ota_p (vinp vinn vout vbp vdd vss)
+M0 (tail vbp vdd vdd) pch w=8u l=200n
+M1 (n1 vinp tail vdd) pch w=8u l=200n
+M2 (vout vinn tail vdd) pch w=8u l=200n
+M3 (n1 n1 vss vss) nch w=2u l=200n
+M4 (vout n1 vss vss) nch w=2u l=200n
+ends ota_p
+`,
+  "텔레스코픽 캐스코드 OTA": `subckt telescopic (vinp vinn voutp voutn vb0 vb1 vb2 vb3 vdd vss)
+M0 (tail vb0 vss vss) nch w=8u l=200n
+M1 (a1 vinp tail vss) nch w=8u l=100n
+M2 (a2 vinn tail vss) nch w=8u l=100n
+M3 (voutn vb1 a1 vss) nch w=8u l=100n
+M4 (voutp vb1 a2 vss) nch w=8u l=100n
+M5 (voutn vb2 b1 vdd) pch w=16u l=100n
+M6 (voutp vb2 b2 vdd) pch w=16u l=100n
+M7 (b1 vb3 vdd vdd) pch w=16u l=200n
+M8 (b2 vb3 vdd vdd) pch w=16u l=200n
+ends telescopic
+`,
+  "인버터": `.subckt inv in out vdd vss
+MP out in vdd vdd pch W=2u L=60n
+MN out in vss vss nch W=1u L=60n
+.ends
+`,
+};
+</script>
+<script>
+"use strict";
+// ======================================================================
+// Page
+// ======================================================================
+const $ = id => document.getElementById(id);
+let parsed, circuit, drawing, selected = null, tags = new Set(), history = [], view = null, overrides = {};
+
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+const names = s => s.split(/[\s,]+/).filter(Boolean);
+const movable = () => [...circuit.devs, ...circuit.portDevs];
+const cellOf = () => parsed.cells[$("cell").selectedIndex];
+
+function load() {                               // new netlist text
+  parsed = parseNetlist($("netlist").value);
+  const score = c => c.insts.filter(i => i.nodes.length === 4 && !parsed.byName(i.master)).length;
+  $("cell").replaceChildren(...parsed.cells.map(c => el("option", { textContent: c.name })));
+  let best = 0;
+  parsed.cells.forEach((c, i) => { if (score(c) > score(parsed.cells[best])) best = i; });
+  if (parsed.cells.length) $("cell").selectedIndex = best;
+  $("cellrow").hidden = parsed.cells.length < 2;
+  $("cellrow").style.display = parsed.cells.length < 2 ? "none" : "";
+  overrides = {};
+  build();
+}
+
+function build() {                              // place from scratch
+  selected = null; history = []; tags = new Set(); view = null;
+  const cell = cellOf() || { ports: [], insts: [] };
+  circuit = place(elaborate(parsed, cell, overrides));
+  $("power").value = circuit.power.join(", ");
+  $("ground").value = circuit.ground.join(", ");
+  $("models").replaceChildren(...Object.entries(circuit.models).map(([m, kind]) => {
+    const s = el("select", { ariaLabel: m + " 종류" }, el("option", { value: "nmos", textContent: "NMOS" }), el("option", { value: "pmos", textContent: "PMOS" }));
+    s.value = kind;
+    s.onchange = () => { overrides.models = { ...circuit.models, [m]: s.value }; build(); };
+    return el("tr", {}, el("td", { textContent: m }), el("td", {}, s));
+  }));
+  $("nets").replaceChildren(...circuit.nets.map(n => {
+    const port = el("input", { type: "checkbox", checked: circuit.ports.includes(n), ariaLabel: n + " 포트" });
+    const tag = el("input", { type: "checkbox", ariaLabel: n + " 이름표" });
+    port.onchange = () => {
+      remember();
+      if (port.checked) addPort(circuit, n);
+      else circuit.portDevs = circuit.portDevs.filter(p => p.name !== n);
+      view = null; redraw();
+    };
+    tag.onchange = () => { if (tag.checked) tags.add(n); else tags.delete(n); redraw(); };
+    return el("tr", {}, el("td", { textContent: n }), el("td", {}, port), el("td", {}, tag));
+  }));
+  redraw();
+}
+
+function redraw(light = false) {
+  drawing = route(circuit, tags);
+  const focus = document.activeElement?.closest?.("[data-dev]")?.dataset.dev;
+  view ??= extent(circuit, drawing);
+  const show = { showValues: $("values").checked };
+  $("canvas").innerHTML = toSvg(circuit, drawing, { ...show, selected, view, editing: true });
+  if (focus && !light) [...document.querySelectorAll("[data-dev]")].find(g => g.dataset.dev === focus)?.focus({ preventScroll: true });
+  $("mirror").disabled = $("turn").disabled = !selected;
+  $("undo").disabled = !history.length;
+  if (light) return;
+
+  const errors = verify(circuit, drawing), c = circuit, notes = [...errors];
+  const empty = !c.devs.length;
+  $("check").className = errors.length || empty ? "bad" : "good";
+  $("check").textContent = empty ? "그릴 수 있는 소자를 찾지 못했습니다."
+    : errors.length ? "그림의 연결이 넷리스트와 다릅니다. 소자를 조금 옮겨 보세요."
+    : `연결 확인 완료: 소자 ${c.devs.length}개, net ${c.nets.length + c.power.length + c.ground.length}개가 넷리스트와 일치합니다.`;
+  if (c.skipped.length) notes.push(`그리지 못한 줄 ${c.skipped.length}개: ${c.skipped.slice(0, 4).join(" | ")}${c.skipped.length > 4 ? " ..." : ""}`);
+  if (c.hidden.length) notes.push(`접지에 연결된 전압원은 생략하고 포트나 전원으로 표시했습니다: ${c.hidden.join(", ")}`);
+  if (c.bulk.length) notes.push(`바디가 전원, 접지, 소스가 아닌 곳에 연결돼 있지만 그림에는 나오지 않습니다: ${c.bulk.map(d => `${d.name}(${d.bulk})`).join(", ")}`);
+  if (c.unsure.length) notes.push(`NMOS인지 PMOS인지 확실하지 않습니다. 모델 종류에서 확인하세요: ${c.unsure.join(", ")}`);
+  const failed = [...new Set(drawing.failed)];
+  if (failed.length) notes.push(`선을 그을 자리가 없어 이름표로 연결했습니다: ${failed.join(", ")}`);
+  if (!empty && (!c.power.length || !c.ground.length)) notes.push("전원이나 접지를 찾지 못했습니다. 왼쪽에 net 이름을 입력하세요.");
+  $("notes").replaceChildren(...notes.map(t => el("li", { textContent: t })));
+  $("code").textContent = empty ? "" : codeFor($("lang").value);
+  for (const id of ["savetex", "savepy", "savesvg", "savepng", "copycode"]) $(id).disabled = empty;
+  $("status").textContent = "";
+}
+
+const fileName = () => (cellOf()?.name || "").replace(/[^\w-]/g, "") || "schematic";
+
+const codeFor = lang => (lang === "tex" ? toCircuitikz : toSchemdraw)(circuit, drawing,
+  { showValues: $("values").checked, file: fileName() });
+
+function remember() {
+  history.push({ ports: circuit.portDevs, at: movable().map(d => [d, { x: d.x, y: d.y, mirror: d.mirror, flip: d.flip, rot: d.rot, side: d.side }]) });
+  if (history.length > 100) history.shift();
+}
+function undo() {
+  const h = history.pop();
+  if (!h) return;
+  circuit.portDevs = h.ports;
+  for (const [d, s] of h.at) Object.assign(d, s);
+  [...$("nets").rows].forEach((r, i) => { r.querySelector("input").checked = h.ports.some(p => p.name === circuit.nets[i]); });
+  view = null;
+  redraw();
+}
+function change(fn) { if (selected) { remember(); fn(selected); view = null; redraw(); } }
+const mirror = () => change(d => {
+  if (d.kind === "port") d.side = { left: "right", right: "left", up: "down", down: "up" }[d.side];
+  else if (isMos(d)) d.mirror = !d.mirror;
+  else d.rot = (d.rot + 2) % 4;
+});
+const turn = () => change(d => {
+  if (d.kind === "port") d.side = { left: "up", up: "right", right: "down", down: "left" }[d.side];
+  else if (isMos(d)) d.flip = !d.flip;
+  else d.rot = (d.rot + 1) % 4;
+});
+
+// Dragging
+const find = g => movable().find(d => (d.kind === "port" ? "port:" + d.name : d.name) === g.dataset.dev);
+let drag = null, frame = 0;
+function toGrid(e) {
+  const svg = $("canvas").firstElementChild;
+  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  return [p.x / U, -p.y / U];
+}
+$("canvas").addEventListener("pointerdown", e => {
+  const g = e.target.closest("[data-dev]");
+  selected = g ? find(g) : null;
+  if (selected) {
+    const [x, y] = toGrid(e);
+    drag = { d: selected, dx: selected.x - x, dy: selected.y - y, moved: false };
+    e.preventDefault();
+  }
+  redraw(true);
+});
+addEventListener("pointermove", e => {
+  if (!drag) return;
+  const [px, py] = toGrid(e), x = Math.round(px + drag.dx), y = Math.round(py + drag.dy);
+  if (x === drag.d.x && y === drag.d.y) return;
+  if (!drag.moved) { remember(); drag.moved = true; }
+  drag.d.x = x; drag.d.y = y;
+  frame ||= requestAnimationFrame(() => { frame = 0; redraw(true); });
+});
+function drop() {
+  if (!drag) return;
+  if (drag.moved) view = null;                  // refit once the move is over
+  drag = null;
+  redraw();
+}
+addEventListener("pointerup", drop);
+addEventListener("pointercancel", drop);
+
+$("canvas").addEventListener("focusin", e => {
+  const g = e.target.closest("[data-dev]");
+  if (g && find(g) !== selected) { selected = find(g); redraw(); }
+});
+addEventListener("keydown", e => {
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey || !selected) return;
+  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+  if (step) { e.preventDefault(); change(d => { d.x += step[0]; d.y += step[1]; }); }
+  else if (e.code === "KeyM") mirror();
+  else if (e.code === "KeyR") turn();
+});
+
+function save(blob, name) {
+  const url = URL.createObjectURL(blob);
+  el("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $("status").textContent = name + " 저장함";
+}
+const svgText = () => toSvg(circuit, drawing, { showValues: $("values").checked });
+$("savetex").onclick = () => save(new Blob([codeFor("tex")], { type: "text/x-tex" }), fileName() + ".tex");
+$("savepy").onclick = () => save(new Blob([codeFor("py")], { type: "text/x-python" }), fileName() + ".py");
+$("lang").onchange = () => { $("code").textContent = codeFor($("lang").value); };
+$("savesvg").onclick = () => save(new Blob([svgText()], { type: "image/svg+xml" }), fileName() + ".svg");
+$("savepng").onclick = async () => {
+  const img = new Image();
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText());
+  await img.decode();
+  const k = Math.min(4, 12000 / Math.max(img.width, img.height));
+  const c = el("canvas", { width: img.width * k, height: img.height * k }), g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  c.toBlob(b => save(b, fileName() + ".png"));
+};
+$("copycode").onclick = async () => {
+  try { await navigator.clipboard.writeText($("code").textContent); $("status").textContent = "복사함"; }
+  catch {
+    $("code").closest("details").open = true;
+    getSelection().selectAllChildren($("code"));
+    $("status").textContent = "코드를 선택했습니다. Ctrl+C로 복사하세요.";
+  }
+};
+$("draw").onclick = load;
+$("mirror").onclick = mirror;
+$("turn").onclick = turn;
+$("undo").onclick = undo;
+$("values").onchange = () => redraw();
+$("cell").onchange = () => { overrides = {}; build(); };
+$("power").onchange = () => { overrides.power = names($("power").value); build(); };
+$("ground").onchange = () => { overrides.ground = names($("ground").value); build(); };
+$("sample").append(...Object.keys(SAMPLES).map(n => el("option", { textContent: n })));
+$("sample").onchange = () => { $("netlist").value = SAMPLES[$("sample").value]; load(); };
+$("netlist").value = SAMPLES["5T OTA"];
+load();
+</script>
+</body>
+</html>

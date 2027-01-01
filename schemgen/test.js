@@ -74,7 +74,7 @@ test("coupled and differential lines", () => {
   const c = load("simulator lang=spectre\nW1 (a b 0 c d 0) mtline len=1m\nX1 (a b c d) coupled_ms_line\nX2 (a b c d 0) diff_line_rf\nW2 (a 0 b 0) mtline\nT1 (a b c d) tline");
   assert.deepEqual(c.devs.map(d => d.line || d.kind), ["cpl", "cpl", "dtl", "tl", "dtl"]);
   for (const d of c.devs) if (d.line) assert.deepEqual(d.pins, { p: "a", n: "c", p2: "b", n2: "d" });
-  assert.deepEqual(c.assumed, ["W1", "X1", "X2"]);
+  assert.deepEqual(c.assumed.map(n => n.split(" ")[0]), ["W1", "X1", "X2"]);
   const s = load("* title\nW1 a b 0 c d 0 RLGCMODEL=m N=2 L=1m\nW2 a 0 b 0 RLGCMODEL=m N=1 L=1m");
   assert.deepEqual([s.devs.map(d => d.line || d.kind), s.assumed, s.skipped], [["cpl", "tl"], [], []]);
   const [e, d] = draw(L.SAMPLES["RF: driver with differential line"]);
@@ -91,6 +91,47 @@ test("every joint has a dot, and the outputs of a mixer cross in an X", () => {
   assert.equal(dm.segs.filter(s => s.a[0] !== s.b[0] && s.a[1] !== s.b[1]).length, 2);
   const out = ["ifp", "ifn"].map(n => m.portDevs.find(p => p.name === n));
   assert.equal(out[0].y, out[1].y);
+});
+
+test("wires along the signal path of an LNA and a PA look equally long", () => {
+  // Visible length from the body of a part to the next node, port or body, in half units.
+  const body = { cap: 0.1875, ind: 1.3, res: 1.125 };
+  for (const [name, path, gateNet] of [["RF: cascode LNA", ["Cin", "Lg"], "ng"], ["RF: power amplifier", ["Cin"], "g"]]) {
+    const [c] = draw(L.SAMPLES[name]), m = at(c, "M1"), parts = path.map(n => at(c, n));
+    const node = L.pinPos(at(c, "Rb")), x = Object.entries(at(c, "Rb").pins).find(([, n]) => n === gateNet)[0];
+    const from = (d, x) => Math.abs(d.x - x) - body[d.kind], toNode = from(parts[parts.length - 1], node[x][0]);
+    const port = c.portDevs.find(p => p.name === "rfin"), toPort = from(parts[0], port.x), toGate = m.x - 1.375 - node[x][0];
+    for (const v of [toNode, toPort, toGate]) assert.ok(v > 1.5 && v < 2, `${name} ${v}`);
+  }
+});
+
+test("stages of a cascade share a row, also with degeneration in only one of them", () => {
+  const [c] = draw(`subckt t (in out vb1 vb2 vdd)
+L1 (in g1) inductor l=1n
+R1 (vb1 g1) resistor r=5k
+M1 (d1 g1 s1 0) nch w=1u l=60n
+Ls (s1 0) inductor l=100p
+Ld1 (vdd d1) inductor l=1n
+C2 (d1 g2) capacitor c=1p
+R2 (vb2 g2) resistor r=5k
+M2 (d2 g2 0 0) nch w=1u l=60n
+Ld2 (vdd d2) inductor l=1n
+C3 (d2 out) capacitor c=1p
+ends t`);
+  assert.equal(at(c, "M1").y, at(c, "M2").y);
+  for (const [m, l] of [["M1", "Ld1"], ["M2", "Ld2"]]) assert.equal(at(c, l).y - at(c, m).y, 4);   // pin to pin
+});
+
+test("ADS netlists", () => {
+  const p = L.parseNetlist(L.SAMPLES["ADS: two-stage LNA"]), c = L.elaborate(p, p.cells[0]);
+  assert.deepEqual(p.cells.map(q => q.name), ["(top level)", "stage"]);
+  assert.deepEqual([c.skipped, c.hidden, c.power], [[], ["Term1", "Term2", "SRC1", "SRC2", "SRC3"], ["vdd"]]);
+  assert.deepEqual(pins(c)["X1.M1"], "nmos n2 X1.g X1.s");
+  const value = Object.fromEntries(c.devs.map(d => [d.name, d.value]));
+  assert.deepEqual([value.C1, value["X1.Lg"], value["X1.Rb"], value["X1.M1"]], ["1p", "1.2n", "5k", "40u/60n"]);
+  const q = load('define t ( a b c d vdd )\nmymod:M1 a b 0 0 W=1 um L=60 nm\nL:L1 a vdd L=1 nH\nL:L2 c 0 L=4 nH\nMutual:K1 K=0.5 M= Inductor1="L1" Inductor2="L2"\nTLIN:TL1 b d Z=50.0 Ohm E=90 F=28 GHz\nCLIN:CL1 a b c d Ze=60 Ohm\nend t\nmodel mymod MOSFET NMOS=no PMOS=yes');
+  assert.deepEqual(q.devs.map(d => [d.name, d.line || d.kind].join(" ")), ["M1 pmos", "K1 xfmr", "TL1 tl", "CL1 cpl"]);
+  assert.deepEqual([q.devs[1].k, q.devs[2].value], ["0.5", "50\u03a9, 90 deg"]);
 });
 
 test("coupling between coils is shown as k or M", () => {

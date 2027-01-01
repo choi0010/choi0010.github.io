@@ -53,7 +53,7 @@ pre { font: 13px/1.5 var(--mono); background: #08080a; border: 1px solid var(--l
 <body>
 <main>
   <h1>SchemGen</h1>
-  <p class="intro">Draws a schematic from a Spectre or SPICE netlist. Drag parts to adjust it, then export.
+  <p class="intro">Draws a schematic from a Spectre, SPICE or ADS netlist. Drag parts to adjust it, then export.
     Your netlist never leaves this page.</p>
   <div class="cols">
     <section>
@@ -115,6 +115,7 @@ const PRIMITIVES = { resistor: "res", capacitor: "cap", inductor: "ind", vsource
 function joinLines(text) {
   const out = [];
   for (let line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    if (/^\s*;/.test(line)) continue;
     line = line.replace(/\s*(^|\s)\/\/.*$/, "").replace(/\s;.*$/, "");
     if (/^\s*[*]/.test(line)) continue;
     const last = out.length - 1;
@@ -125,10 +126,25 @@ function joinLines(text) {
   return out.map(l => l.trim()).filter(Boolean);
 }
 
+// ADS writes "type:name nodes key=value unit", with subcircuits between "define" and "end".
+const ADS_LINE = /^"?([A-Za-z_][\w.]*)"?:([^\s:=]+)\s+(.*)$/;
+const ADS_TYPES = { r: "resistor", c: "capacitor", l: "inductor", dc_block: "capacitor", dc_feed: "inductor",
+  v_source: "vsource", i_source: "isource", port: "port", tf: "transformer" };
+const adsType = m => ADS_TYPES[m.toLowerCase()] || (/^(tlinp?4?|[ms]lin\d*|cpwg?|coax|tlpoc|tlpsc|tloc|tlsc)$/i.test(m) ? "ads_tline"
+  : /^([ms]?clin\d*|clinp|cpwcpl\d*)$/i.test(m) ? "ads_coupled_line" : m);
+// "1.0 pF" -> "1p", "50.0 Ohm" -> "50"
+function adsValue(value, unit = "") {
+  const m = /^([fpnumkMGT]?)(Ohm|F|H|V|A|W|Hz|m|sec|S|deg)$/.exec(unit);
+  const v = value.replace(/^"(.*)"$/, "$1").replace(/^([-+]?\d+)\.0+$/, "$1").replace(/^([-+]?\d+\.\d*?[1-9])0+$/, "$1");
+  return v + (m ? m[1] : unit);
+}
+
 function parseNetlist(text) {
   const lines = joinLines(text);
   let spectre = lines.some(l => /^simulator\s+lang|^(inline\s+)?subckt\b/.test(l)
     || /^[^\s.(]+\s*\([^)=]*\)\s*[A-Za-z_]/.test(l));
+  const ads = lines.some(l => ADS_LINE.test(l)) && !lines.some(l => /^simulator\s+lang|^(inline\s+)?\.?subckt\b/i.test(l));
+  if (ads) spectre = true;                      // names keep their case, and there is no title line
   const top = { name: "(top level)", ports: [], insts: [], couplings: [] };
   const cells = new Map(), models = {}, skipped = [];
   const stack = [top];
@@ -143,7 +159,34 @@ function parseNetlist(text) {
     return spelling.get(k);
   };
 
+  const readAds = line => {
+    let m;
+    if (/^#/.test(line)) return;
+    if ((m = /^define\s+"?([^\s("]+)"?\s*\(([^)]*)\)/i.exec(line))) {
+      const cell = { name: m[1], ports: m[2].trim().split(/\s+/).filter(Boolean).map(net), insts: [], couplings: [] };
+      cells.set(m[1], cell);
+      stack.push(cell);
+      return;
+    }
+    if (/^end\b/i.test(line)) { if (stack.length > 1) stack.pop(); return; }
+    if ((m = /^model\s+"?([^\s"]+)"?\s+\S+(.*)$/i.exec(line))) {
+      const type = /\bPMOS\s*=\s*(1|yes)/i.test(m[2]) ? "pmos" : /\bNMOS\s*=\s*(1|yes)/i.test(m[2]) ? "nmos" : null;
+      if (type) models[m[1].toLowerCase()] = type;
+      return;
+    }
+    if (!(m = ADS_LINE.exec(line))) return;     // variables, options and the like
+    const [, type, name, rest] = m, at = rest.search(/[\w.[\]]+\s*=/), params = {};
+    const nodes = (at < 0 ? rest : rest.slice(0, at)).trim().split(/\s+/).filter(Boolean);
+    if (at >= 0) for (const q of rest.slice(at).matchAll(/([\w.[\]]+)\s*=\s*(?![\w.[\]]+\s*=)("[^"]*"|[^\s=]+)(?:\s+([A-Za-z]+)(?=\s|$))?/g)) params[q[1].toLowerCase()] = adsValue(q[2], q[3]);
+    const cell = stack[stack.length - 1];
+    if (/^mutual$/i.test(type)) {
+      if (params.inductor1 && params.inductor2) cell.couplings.push({ name, a: params.inductor1, b: params.inductor2, k: params.k || "", m: params.m || "" });
+      else skipped.push(line);
+    } else if (nodes.length) cell.insts.push({ name, master: adsType(type), nodes: nodes.map(net), params, value: "", line });
+  };                                            // without nodes: a simulation controller
+
   lines.forEach((line, index) => {
+    if (ads) { readAds(line); return; }
     const opens = (line.match(/{/g) || []).length, closes = (line.match(/}/g) || []).length;
     if (depth > 0 || opens > closes) { depth = Math.max(0, depth + opens - closes); return; }
     const params = {};
@@ -216,7 +259,7 @@ function elaborate(parsed, cell, options = {}) {
   const devs = [], skipped = [...parsed.skipped], hidden = [], used = {}, subs = {}, loneCouplings = [], couplings = [], assumed = [];
   const leaves = (c, seen = []) => seen.includes(c) ? 1 : c.insts.reduce((s, i) => {
     const sub = parsed.byName(i.master);
-    return s + (sub ? leaves(sub, [...seen, c]) : 1);
+    return s + (sub ? leaves(sub, [...seen, c]) : /^(port|[vi]source)$/i.test(i.master) ? 0 : 1);   // test benches are not drawn
   }, 0);
   const masters = new Set(cell.insts.map(i => parsed.byName(i.master)).filter(Boolean));
   const crowded = leaves(cell) > 16 || masters.size > 2;   // then draw subcircuits as blocks unless told otherwise
@@ -249,13 +292,13 @@ function elaborate(parsed, cell, options = {}) {
         // Two lines side by side: near ends first, then far ends, each with or without a return node.
         const floating = prim === "tl" && nodes.length === 4 && nodes[1] !== nodes[3] && !(isGroundName(nodes[1]) && isGroundName(nodes[3]));
         if (LINES[prim] || floating) {
-          const value = [p.z0 && p.z0 + "\u03a9", p.nl ? p.nl + "\u03bb" : p.len || p.l || p.td].filter(Boolean).join(", ");
+          const value = [(p.z0 || p.z) && (p.z0 || p.z) + "\u03a9", p.nl ? p.nl + "\u03bb" : p.e ? p.e + " deg" : p.len || p.l || p.td].filter(Boolean).join(", ");
           const [a, b, c, e] = floating ? [0, 1, 2, 3] : nodes.length === 6 ? [0, 1, 3, 4] : [0, 1, 2, 3];
           if (!four) { skipped.push(inst.line); continue; }
           if (builtin === "cpl" && nodes.length === 4) devs.push({ name, kind: "tl", pins: { p: nodes[0], n: nodes[2] }, value });
           else {
             devs.push({ name, kind: "xfmr", line: floating ? "dtl" : prim, pins: { p: nodes[a], n: nodes[c], p2: nodes[b], n2: nodes[e] }, value });
-            if (!floating && inst.master !== "W") assumed.push(name);
+            if (!floating && inst.master !== "W") assumed.push(name + " (in1 in2 out1 out2)");
           }
           continue;
         }
@@ -263,14 +306,15 @@ function elaborate(parsed, cell, options = {}) {
           if (!four) { skipped.push(inst.line); continue; }
           devs.push({ name, kind: "xfmr", pins: { p: nodes[0], n: nodes[1], p2: nodes[2], n2: nodes[3] },
             value: p.n1 && p.n2 ? `${p.n1}:${p.n2}` : "", k: p.k || p.coupling });
+          if (/^TF:|^"?TF"?:/i.test(inst.line)) assumed.push(name + " (p1 n1 p2 n2)");
           continue;
         }
         if (prim === "tl") {
           devs.push({ name, kind: "tl", pins: { p: nodes[0], n: nodes[four ? 2 : 1] },
-            value: [p.z0 && p.z0 + "\u03a9", p.nl ? p.nl + "\u03bb" : p.len || p.l || p.td].filter(Boolean).join(", ") });
+            value: [(p.z0 || p.z) && (p.z0 || p.z) + "\u03a9", p.nl ? p.nl + "\u03bb" : p.e ? p.e + " deg" : p.len || p.l || p.td].filter(Boolean).join(", ") });
           continue;
         }
-        const value = inst.value || { res: p.r, cap: p.c, ind: p.l }[prim] || p.dc || "";
+        const value = inst.value || { res: p.r, cap: p.c, ind: p.l }[prim] || p.dc || p.vdc || p.idc || "";
         devs.push({ name, kind: prim, pins: { p: nodes[0], n: nodes[1] }, value, bulk: builtin ? undefined : nodes[2] });
       } else if ((nodes.length === 4 || nodes.length === 3) && !sub) {
         const p = inst.params;
@@ -285,11 +329,11 @@ function elaborate(parsed, cell, options = {}) {
       const once = n => c.couplings.filter(q => [q.a, q.b].some(m => m.toLowerCase() === n.toLowerCase())).length === 1;
       if (!a || !b || a === b || !once(k.a) || !once(k.b) || nets.some(n => Object.values(b.pins).includes(n))) {
         loneCouplings.push(prefix + k.name);
-        if (a && b && a !== b) couplings.push({ name: prefix + k.name, a, b, k: k.k, coilValues: [a.value, b.value] });
+        if (a && b && a !== b) couplings.push({ name: prefix + k.name, a, b, k: k.k, m: k.m, coilValues: [a.value, b.value] });
         continue;
       }
       devs.splice(devs.indexOf(b), 1);
-      devs[devs.indexOf(a)] = { name: prefix + k.name, kind: "xfmr", coils: [a.name, b.name], coilValues: [a.value, b.value], k: k.k, value: "",
+      devs[devs.indexOf(a)] = { name: prefix + k.name, kind: "xfmr", coils: [a.name, b.name], coilValues: [a.value, b.value], k: k.k, m: k.m, value: "",
         pins: { p: a.pins.p, n: a.pins.n, p2: b.pins.p, n2: b.pins.n } };
     }
   };
@@ -408,8 +452,8 @@ const number = s => {
 };
 // "k" with the coefficient, or "M" worked out from the coefficient and both inductances.
 function couplingText(c, mode) {
-  if (mode !== "M") return ["k", c.k ? " = " + c.k : ""];
-  const m = Math.abs(number(c.k)) * Math.sqrt(number(c.coilValues?.[0]) * number(c.coilValues?.[1]));
+  if (mode !== "M" && (c.k || !c.m)) return ["k", c.k ? " = " + c.k : ""];
+  const m = !c.k && c.m ? Math.abs(number(c.m)) : Math.abs(number(c.k)) * Math.sqrt(number(c.coilValues?.[0]) * number(c.coilValues?.[1]));
   if (!(m > 0)) return ["M", ""];
   const [unit, size] = [["m", 1e-3], ["u", 1e-6], ["n", 1e-9], ["p", 1e-12], ["f", 1e-15]].find(([, v]) => m >= v * .9995) || ["f", 1e-15];
   return ["M", ` = ${+(m / size).toPrecision(3)}${unit}H`];
@@ -496,9 +540,12 @@ function pinPos(d) {
     const at = xfmrAt(d), f = d.flip2 ? -2 : 2;
     return { p: at(2, 0), n: at(-2, 0), p2: at(f, COILS), n2: at(-f, COILS) };
   }
-  const [dx, dy] = ROT[d.rot || 0];
-  return { p: [d.x + 2 * dx, d.y + 2 * dy], n: [d.x - 2 * dx, d.y - 2 * dy] };
+  const [dx, dy] = ROT[d.rot || 0], h = halfOf(d);
+  return { p: [d.x + h * dx, d.y + h * dy], n: [d.x - h * dx, d.y - h * dy] };
 }
+// Half the length of a two-terminal part. Capacitors along a signal path are short: with the
+// usual length their thin body would leave much longer leads than a coil or a resistor has.
+const halfOf = d => d.short ? 1 : 2;
 const isVertical = d => isMos(d) || d.kind === "blk" || (d.rot || 0) % 2 === 0;
 
 function bounds(d) {
@@ -512,11 +559,14 @@ function bounds(d) {
     const [a, b] = [xfmrAt(d)(-2, -1), xfmrAt(d)(2, COILS + 1)];
     return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
   }
-  return isVertical(d) ? [d.x - (d.mirror ? 2 : 1), d.y - 2, d.x + (d.mirror ? 1 : 2), d.y + 2] : [d.x - 2, d.y - 1, d.x + 2, d.y + 1];
+  const h = halfOf(d);
+  return isVertical(d) ? [d.x - (d.mirror ? 2 : 1), d.y - h, d.x + (d.mirror ? 1 : 2), d.y + h] : [d.x - h, d.y - 1, d.x + h, d.y + 1];
 }
 // Parts keep a distance of 1. Parts on a common net may meet above and below each other,
 // but pins of different nets never share a point.
 const crowded = (d, e) => {
+  // A bias part was put next to the column of its transistor on purpose.
+  if ([[d, e], [e, d]].some(([a, b]) => a.beside && a.beside.x === b.x && Math.abs(a.x - b.x) === 3)) return false;
   const at = Object.entries(pinPos(d)), to = Object.entries(pinPos(e));
   if (at.some(([k, [x, y]]) => to.some(([q, [x2, y2]]) => x === x2 && y === y2 && d.pins[k] !== e.pins[q]))) return true;
   const [l, b, r, u] = bounds(d), near = !at.some(([k]) => to.some(([q]) => d.pins[k] === e.pins[q])) ? 1
@@ -554,7 +604,7 @@ function place(circuit, { wide = false } = {}) {   // wide: room for device valu
   const mean = list => list.reduce((s, v) => s + v, 0) / list.length;
   const has = (d, n) => Object.values(d.pins).includes(n);
   const mosAt = n => devs.some(d => isMos(d) && (d.pins.d === n || d.pins.s === n));
-  for (const d of devs) { d.x = d.y = 0; d.mirror = d.flip = d.free = false; d.rot = 0; }
+  for (const d of devs) { d.x = d.y = 0; d.mirror = d.flip = d.free = d.short = false; d.rot = 0; delete d.beside; }
 
   // 1. Find the current paths: steps up from ground and down from power.
   const passive = devs.filter(d => !isMos(d) && !isCap(d) && d.kind !== "blk"
@@ -675,6 +725,13 @@ function place(circuit, { wide = false } = {}) {   // wide: room for device valu
 
   // 2. Rows. Leave room in the middle for bridges and for wires that must cross.
   const mos = stack.filter(isMos);
+  // Transistors of all stages stand on one row, also where only some have degeneration below them.
+  const stages = new Sets(), lowers = stack.filter(d => d.low && !d.free);
+  for (const d of lowers) for (const k of ["top", "bot"]) if (!rail(d[k])) stages.join("n" + d[k], d);
+  const footOf = new Map();                     // rows of passive parts below the first transistor
+  for (const d of lowers) if (isMos(d)) footOf.set(stages.find(d), Math.min(footOf.get(stages.find(d)) ?? Infinity, d.depth - 1));
+  const foot = Math.max(0, ...footOf.values());
+  for (const d of lowers) d.depth += foot - (footOf.get(stages.find(d)) ?? foot);
   const lowRows = Math.max(0, ...stack.filter(d => d.low).map(d => d.depth));
   const highRows = Math.max(0, ...stack.filter(d => !d.low).map(d => d.depth));
   const shared = n => mos.filter(d => d.kind === "nmos" && d.pins.d === n && !rail(d.pins.s)).length > 1;
@@ -689,7 +746,14 @@ function place(circuit, { wide = false } = {}) {   // wide: room for device valu
   const tall = lying.length ? COILS + 2 : 0;      // room for the winding above
   // A wire to a gate on the upper side would run through the name of the highest bridge.
   const gateWire = bridges.some(c => mos.some(d => !d.low && ends(c).includes(d.pins.g)));
-  const trackY = n ? midY + 4 * (n - 1) + (wide || gateWire ? 3 : 2) + tall : low + 2;     // free track for outputs
+  // In a cascade of single transistors each coupling runs from a drain to the next gate. These
+  // couplings and the output can share the row of the drains, so the loads need no longer wires.
+  const drains = bridges.flatMap(c => ends(c).filter(m => mos.some(d => d.pins.d === m)));
+  const cascade = n > 0 && !lying.length && !inward && mos.every(d => d.low && !mos.some(e => e !== d && e.depth === d.depth && stages.find(e) === stages.find(d)))
+    && bridges.every(c => ends(c).filter(m => drains.includes(m)).length === 1 && ends(c).some(m => !drains.includes(m) && mos.some(d => d.pins.g === m)
+      && mos.every(d => d.pins.g !== m || !has(d, ends(c).find(q => q !== m)))))
+    && new Set(drains).size === n && !drains.some(m => ports.includes(m) || hanging.some(c => ends(c).includes(m)));
+  const trackY = cascade ? midY : n ? midY + 4 * (n - 1) + (wide || gateWire ? 3 : 2) + tall : low + 2;     // free track for outputs
   // A line pair driven by two drains: one wire leaves at the drains, the other halfway up to the loads.
   const drivers = d => d.line ? [d.pins.p, d.pins.p2].map(n => mos.find(m => m.low && m.depth === lowRows && m.pins.d === n)) : [];
   const driven = d => { const [a, b] = drivers(d); return a && b && a !== b; };
@@ -887,7 +951,10 @@ function place(circuit, { wide = false } = {}) {   // wide: room for device valu
       let mid = Math.round(mean(ends(c).map(netX)));
       const [xa, xb] = ends(c).map(netX);
       if (xb - xa < PITCH * n) mid = mosAt(c.nets[0]) ? Math.round(xa) + 2 * n : Math.round(xb) - 2 * n;   // feedback around one transistor
-      const y = midY + 4 * (bridges.length - 1 - i) + (c.lying && bridges.length > 1 ? 1 : 0);
+      else if (cascade) mid = drains.includes(c.nets[0]) ? xa + 1 + 2 * n : xb - 1 - 2 * n;    // same leads at the drain and at the gate
+      const y = midY + (cascade ? 0 : 4 * (bridges.length - 1 - i)) + (c.lying && bridges.length > 1 ? 1 : 0);
+      // The name of a load goes to the side away from the coupling.
+      if (cascade) for (const d of stack) if (!isMos(d) && !isMulti(d) && has(d, drains.find(m => ends(c).includes(m)))) inner.set(d, drains.includes(c.nets[0]));
       c.parts.forEach((d, k) => {
         const x = mid - 2 * (n - 1) + PITCH * k;
         put(d, x, y, d.pins.p === c.nets[k] ? 3 : 1, -1);
@@ -898,6 +965,7 @@ function place(circuit, { wide = false } = {}) {   // wide: room for device valu
         }
       });
     });
+    const small = d => nameParts(d.name).join("").length < 5 && (!wide || String(d.value || "").length < 6);
     const todo = [];
     for (const n of active) {
       const block = Math.max(0, blockOfNet(n)), chan = stack.filter(d => blocks.find(d) === sorted[block] && (d.top === n || d.bot === n));
@@ -910,17 +978,22 @@ function place(circuit, { wide = false } = {}) {   // wide: room for device valu
         let first = true;
         for (const c of downs.filter(c => c.net === n)) { step(); drop(c, x, trackY - 2, block); }
         for (const d of shunts) if (has(d, n)) { step(); put(d, x, trackY + 2, power.includes(d.pins.p) ? 0 : 2, block); }
-        todo.push([n, { x: x + (wide ? 4 : 2) * dir, y: trackY, dir, block, drain: true }]);
+        todo.push([n, { x: x + (wide ? 4 : 2) * dir, y: trackY, dir, block, drain: true, column: x }]);
       } else {
         const gate = mos.filter(d => d.pins.g === n).sort((a, b) => a.mirror - b.mirror || a.x - b.x)[0];
         const count = hanging.filter(c => ends(c).includes(n)).length, below = downs.filter(c => c.net === n).length;
         const side = below || shunts.some(d => has(d, n));
         const joined = bridges.some(c => ends(c).includes(n));
+        // Parts at a single gate stand close to it, unless their labels are too long for the gap
+        // or the transistor is one of a pair, whose two sides must look the same.
+        const own = mos.filter(d => d.pins.g === n), snug = own.length === 1 && !joined && own[0] === gate
+          && !mos.some(d => d !== gate && d.y === gate.y && blocks.find(d) === blocks.find(gate))
+          && [...hanging.filter(c => ends(c).includes(n)), ...downs.filter(c => c.net === n)].every(c => c.parts.every(small)) && shunts.every(d => !has(d, n) || small(d));
         // Upright parts need more room; feedback around one transistor ends 3 away from its gate.
         const loop = bridges.find(c => ends(c).includes(n) && ends(c).every(m => blockOfNet(m) === block) && !c.lying && mos.some(d => ends(c).includes(d.pins.g) && ends(c).includes(d.pins.d)));
-        const out = loop ? PITCH * loop.parts.length - 2 : count > 1 || side || (joined && count) ? 3
+        const out = loop ? PITCH * loop.parts.length - 2 : count > 1 || side || (joined && count) ? (snug ? 1 : 3)
           : ports.includes(n) || joined || mos.filter(d => d.pins.g === n).length > 1 ? 1 : 0;
-        if (gate) { todo.push([n, { x: pinPos(gate).g[0] + out * gateSide(gate), y: gate.y, dir: gateSide(gate), block, bridge }]); continue; }
+        if (gate) { todo.push([n, { x: pinPos(gate).g[0] + out * gateSide(gate), y: gate.y, dir: gateSide(gate), block, bridge, beside: snug ? gate : null }]); continue; }
         // Nets of blocks and transformers: start from the pin that drives the net, if there is one.
         const multi = [...stack.filter(isMulti), ...lying].filter(e => has(e, n)).flatMap(d => Object.keys(d.pins).filter(k => d.pins[k] === n).map(k => ({ d, k })));
         const { d, k } = multi.find(q => outPins(q.d).includes(q.k)) || multi[0] || {};
@@ -956,17 +1029,20 @@ function place(circuit, { wide = false } = {}) {   // wide: room for device valu
       const free = { up: s.y + 2, down: s.y - 2 };
       const stand = (d, dir, top) => {          // upright part above or below the node
         put(d, s.x, free[dir], d.pins.p === top ? 0 : 2, s.block);
+        if (s.beside) d.beside = s.beside;
         inner.set(d, s.dir > 0);                // label on the side away from the chain
         free[dir] += dir === "up" ? PITCH : -PITCH;
       };
       if (!s.drain) downs.filter(c => c.net === n && !done.has(c.parts[0])).forEach((c, k) => {
         if (k) s.x += SPREAD * s.dir;
         drop(c, s.x, s.y - 2, s.block);
+        if (!k && s.beside) c.parts[0].beside = s.beside;
         free.down = null;
       });
       if (!s.drain) for (const d of shunts) if (!done.has(d) && has(d, n)) {
         const far = other(d, n), dir = ground.includes(far) ? "down" : "up";
         put(d, s.x, s.y + (dir === "up" ? 2 : -2), d.pins.p === (dir === "up" ? far : n) ? 0 : 2, s.block);
+        if (s.beside) d.beside = s.beside;
         free[dir] = null;
       }
       const mine = hanging.filter(c => !done.has(c.parts[0]) && ends(c).includes(n));
@@ -975,11 +1051,13 @@ function place(circuit, { wide = false } = {}) {   // wide: room for device valu
       let straight = !s.bridge;
       // Find room for an upright bias feed: above, else below, else a little further out.
       if (straight && !s.drain && mine.length > 1) {
+        const left = s.dir > 0 ? 2 : 1;         // the label is on the side of the transistor
         const room = (x, dir) => !stack.some(d => {
+          if (d === s.beside) return false;
           const b = bounds(d);
           if (isMos(d) && !active.has(d.pins.g)) b[0] -= 5;
           if (isMos(d) && ports.includes(d.pins.g) && d.pins.g !== n) b[d.mirror ? 2 : 0] += d.mirror ? 6 : -6;
-          return overlaps(b, dir === "up" ? [x - 1, s.y + 1, x + 2, s.y + 6] : [x - 1, s.y - 6, x + 2, s.y - 1], 1);
+          return overlaps(b, dir === "up" ? [x - left, s.y + 1, x + 3 - left, s.y + 6] : [x - left, s.y - 6, x + 3 - left, s.y - 1], s.beside ? 0 : 1);
         });
         const x0 = s.x;
         while (Math.abs(s.x - x0) < 8 && !(free.up !== null && room(s.x, "up")) && !(free.down !== null && room(s.x, "down"))) s.x += s.dir;
@@ -989,17 +1067,23 @@ function place(circuit, { wide = false } = {}) {   // wide: room for device valu
         if (c.nets[0] !== n) turnAround(c);
         const last = c.nets[c.nets.length - 1];
         if (straight) {
-          let x = s.x + 2 * s.dir;
+          // Wires of 1 between parts and from parts to nodes; with the leads they look equally long.
+          let pin = (s.drain ? s.column : s.x) + s.dir, end = pin;
           c.parts.forEach((d, k) => {
-            const next = c.nets[k + 1], node = x + 2 * s.dir;
-            put(d, x, s.y, (d.pins.p === c.nets[k]) === (s.dir > 0) ? 3 : 1, s.block);
+            const next = c.nets[k + 1], tapped = ports.includes(next) || devs.filter(e => has(e, next)).length > 2;
+            d.short = isCap(d);
+            const h = halfOf(d);
+            put(d, pin + h * s.dir, s.y, (d.pins.p === c.nets[k]) === (s.dir > 0) ? 3 : 1, s.block);
+            end = pin + 2 * h * s.dir;
+            const node = end + s.dir;
             todo.push([next, { x: node, y: s.y, dir: s.dir, block: s.block }]);
             hints.set(next, { x: node, y: s.y, side: "up" });
-            if (k < c.parts.length - 1) x += s.dir * PITCH;
+            pin = node + (tapped ? s.dir : 0);
           });
-          const end = x + 2 * s.dir;
+          // A load above the node has its label on the other side, out of the way of the first part.
+          if (s.drain) for (const d of stack) if (!isMos(d) && !isMulti(d) && has(d, n)) inner.set(d, s.dir > 0);
           const more = devs.some(d => has(d, last) && !c.parts.includes(d));
-          hints.set(last, { x: end + s.dir * (more ? 2 : 1), y: s.y, side: s.dir > 0 ? "right" : "left" });
+          hints.set(last, { x: end + s.dir * (more ? 3 : 1), y: s.y, side: s.dir > 0 ? "right" : "left" });
           if (reach[s.block]) reach[s.block][s.dir > 0 ? 1 : 0] = end + 4 * s.dir;
           straight = false;
           if (s.drain) s.y += 4;
@@ -1018,7 +1102,7 @@ function place(circuit, { wide = false } = {}) {   // wide: room for device valu
   };
   // Lay out twice: the first pass shows how much room each block's surroundings need.
   const room = i => bridges.filter(c => Math.min(...ends(c).map(blockOfNet)) === i && new Set(ends(c).map(blockOfNet)).size > 1)
-    .map(c => PITCH * c.parts.length + 4);
+    .map(c => PITCH * c.parts.length + 6);
   layout(sorted.map(() => GAP));
   extras();
   const span = sorted.map(b => { const xs = inBlock(b).map(d => d.x); return [Math.min(...xs), Math.max(...xs)]; });
@@ -1651,7 +1735,7 @@ function symbolPath(d) {                        // in half units, y up, around (
   const rot = d.rot || 0, [dx, dy] = ROT[d.kind.endsWith("src") ? rot : [0, 3, 0, 3][rot]];
   const at = (a, c = 0) => [a * dx - c * dy, a * dy + c * dx];   // along p, across
   const tilt = (a, c) => d.mirror ? at(dx ? -a : a, dx ? c : -c) : at(a, c);      // arrow of a varactor
-  const wires = e => line(at(2), at(e)) + line(at(-e), at(-2));
+  const wires = e => line(at(halfOf(d)), at(e)) + line(at(-e), at(-halfOf(d)));
   if (d.kind === "res") return { stroke: line(at(2), at(1.125), ...[-1, 1, -1, 1, -1, 1].map((s, i) =>
     at(.9375 - .375 * i, .4375 * s)), at(-1.125), at(-2)) };
   if (isCap(d)) return { stroke: wires(.1875) + line(at(.1875, 1), at(.1875, -1)) + line(at(-.1875, 1), at(-.1875, -1))
@@ -1751,16 +1835,17 @@ const SYMBOLS_PY = {
     def text(self, xy, string, align="center", valign="center", size=14):
         self.segments.append(SegmentText(xy, string, align=(align, valign), fontsize=size))`,
   two: `class TwoTerminal(Symbol):
-    """Base of parts that are 2 units long, with anchors start, end and center.
+    """Base of parts with two ends and the anchors start, end and center.
     The direction (right, left, up or down) points from start to end."""
-    def __init__(self, direction="down", **kwargs):
+    def __init__(self, direction="down", length=2, **kwargs):
         super().__init__({"right": 0, "up": 90, "left": 180, "down": 270}[direction], **kwargs)
-        self.anchors.update(start=(-1, 0), end=(1, 0))
+        self.reach = length / 2
+        self.anchors.update(start=(-self.reach, 0), end=(self.reach, 0))
 
     def leads(self, half):
         """Lines from both ends to a body that reaches from -half to +half."""
-        self.line((-1, 0), (-half, 0))
-        self.line((half, 0), (1, 0))`,
+        self.line((-self.reach, 0), (-half, 0))
+        self.line((half, 0), (self.reach, 0))`,
   mos: `class Fet(Symbol):
     """MOSFET with anchors drain, gate and source."""
     def __init__(self, kind="n", gate="left", source="down", **kwargs):
@@ -2053,7 +2138,7 @@ function toSchemdraw(circuit, drawing, { showValues = false, file = "schematic" 
       const way = a[0] < b[0] ? "right" : a[0] > b[0] ? "left" : a[1] < b[1] ? "up" : "down";
       use("two", polar ? "src" : isCap(d) ? "cap" : d.kind, ...(d.kind === "ind" ? ["coil"] : []));
       code = { res: "Resistor", cap: "Capacitor", var: "Capacitor", ind: "Inductor", tl: "TransmissionLine", isrc: "Source", vsrc: "Source" }[d.kind]
-        + `("${way}"${d.kind === "ind" && d.mirror ? ", mirror=True" : ""}${d.kind === "var" ? ", variable=True" + (d.mirror ? ", mirror=True" : "") : polar ? `, kind="${d.kind[0]}"` : ""})`;
+        + `("${way}"${d.kind === "ind" && d.mirror ? ", mirror=True" : ""}${d.kind === "var" ? ", variable=True" + (d.mirror ? ", mirror=True" : "") + (d.short ? ", length=1" : "") : d.short ? ", length=1" : polar ? `, kind="${d.kind[0]}"` : ""})`;
       pinName = back ? { p: "end", n: "start" } : { p: "start", n: "end" };
     }
     w(`${id} = ${code}.at(${pt([d.x, d.y])})${note ? "  # " + note : ""}`);
@@ -2384,6 +2469,29 @@ T1 (dp dn op on) tline z0=100 f=28G nl=0.25
 RT (op on) resistor r=100
 ends diff_driver
 `,
+  "ADS: two-stage LNA": `; Top Design: "rf_lib:lna_tb:schematic"
+Options ResourceUsage=yes UseNutmegFormat=no
+#uselib "ckt" , "DAC"
+define stage ( in out vb vdd vss )
+L:Lg  in g L=1.2 nH Noise=yes
+R:Rb  vb g R=5.0 kOhm Noise=yes
+nch_rf:M1  out g s vss W=40 um L=60 nm
+L:Ls  s vss L=100.0 pH Noise=yes
+L:Ld  vdd out L=800.0 pH Noise=yes
+end stage
+C:C1  rfin n1 C=1.0 pF
+stage:X1  n1 n2 vb1 vdd 0
+C:C2  n2 n3 C=300.0 fF
+stage:X2  n3 n4 vb2 vdd 0
+C:C3  n4 rfout C=500.0 fF
+Port:Term1  rfin 0 Num=1 Z=50 Ohm Noise=yes
+Port:Term2  rfout 0 Num=2 Z=50 Ohm Noise=yes
+V_Source:SRC1  vdd 0 Type="V_DC" Vdc=1.0 V SaveCurrent=1
+V_Source:SRC2  vb1 0 Type="V_DC" Vdc=0.55 V SaveCurrent=1
+V_Source:SRC3  vb2 0 Type="V_DC" Vdc=0.55 V SaveCurrent=1
+S_Param:SP1 CalcS=yes CalcY=no SweepVar="freq" SweepPlan="SP1_stim"
+SweepPlan: SP1_stim Start=1.0 GHz Stop=60.0 GHz Step=0.5 GHz
+`,
   "Subcircuits: ring oscillator": `.subckt inv in out vdd gnd
 MP out in vdd vdd pch W=1u L=60n
 MN out in gnd gnd nch W=1u L=60n
@@ -2535,7 +2643,7 @@ function redraw(light = false) {
   if (c.hidden.length) notes.push(`Sources from a net to ground are drawn as ports or supplies: ${c.hidden.join(", ")}`);
   if (c.bulk.length) notes.push(`Not shown: bodies that are not tied to the supply, ground or source: ${c.bulk.map(d => `${d.name}(${d.bulk})`).join(", ")}`);
   if (c.unsure.length) notes.push(`NMOS or PMOS? Check these under Model types: ${c.unsure.join(", ")}`);
-  if (c.assumed.length) notes.push(`Terminal order assumed to be in1 in2 out1 out2, with any return node after each pair: ${c.assumed.join(", ")}`);
+  if (c.assumed.length) notes.push(`Terminal order assumed, please check: ${c.assumed.join(", ")}`);
   const quiet = Object.entries(c.subs).filter(([, s]) => s.sides && Object.values(s.sides).includes("hidden")).map(([m, s]) =>
     `${m} (${Object.keys(s.sides).filter(k => s.sides[k] === "hidden").join(", ")})`);
   if (quiet.length) notes.push(`Pins not shown on blocks: ${quiet.join("; ")}`);

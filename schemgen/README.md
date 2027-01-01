@@ -1,6 +1,6 @@
 # SchemGen
 
-A web page that draws a schematic from a Spectre or SPICE netlist. Open `index.html` in a
+A web page that draws a schematic from a Spectre, SPICE or ADS netlist. Open `index.html` in a
 browser. There is nothing to install, and the netlist never leaves the page.
 
 1. Paste a netlist and press **Draw**.
@@ -23,6 +23,9 @@ proportions of XCircuit's analog library. CircuiTikZ uses that package's own sym
 
 - MOSFETs, resistors, capacitors, varactors, inductors, transmission lines, transformers, and
   current and voltage sources. Anything else is listed under "Lines not drawn".
+- ADS netlists (`type:name nodes key=value unit`, `define` ... `end`): R, C, L, DC_Block, DC_Feed, V_Source, I_Source,
+  Port, TLIN and similar lines, CLIN and similar coupled lines, TF, Mutual, and transistors by model name.
+  The terminal order of CLIN and TF is an assumption, and a note says so.
 - Transformers: Spectre `transformer`, or two inductors joined by `mutual_inductor` or a SPICE `K` line.
   An arrow between the coils shows `k`, or `M` worked out from `k` and both inductances ("Coupling").
   Coils that share a net, or couple to more than one other coil, stay separate inductors with an

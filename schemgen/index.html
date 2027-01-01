@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>넷리스트 → 회로도</title>
+<title>SchemGen</title>
 <style>
 :root { --bg: #0d0d0f; --panel: #141416; --field: #1c1c21; --line: #33333c; --text: #e8e8ed;
   --muted: #a0a0b0; --accent: #6ea3ff; --button: #2f6fdf; --good: #7bd88f; --bad: #ff8f8f;
@@ -42,6 +42,7 @@ summary { cursor: pointer; font-weight: 600; }
 table { border-collapse: collapse; width: 100%; margin-top: 8px; }
 th, td { text-align: left; padding: 3px 6px 3px 0; font-weight: 400; }
 th { color: var(--muted); } td:first-child { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+h3 { font: 600 13px/1.4 var(--mono); margin: 12px 0 0; }
 td input { width: 17px; height: 17px; accent-color: var(--button); }
 td select { padding: 3px 6px; }
 pre { font: 13px/1.5 var(--mono); background: #08080a; border: 1px solid var(--line); border-radius: 8px;
@@ -51,33 +52,34 @@ pre { font: 13px/1.5 var(--mono); background: #08080a; border: 1px solid var(--l
 </head>
 <body>
 <main>
-  <h1>넷리스트 → 회로도</h1>
-  <p class="intro">Spectre나 SPICE 넷리스트로 회로도 초안을 그립니다. 소자를 끌어서 다듬은 뒤 내보내세요.
-    넷리스트는 이 페이지 밖으로 전송되지 않습니다.</p>
+  <h1>SchemGen</h1>
+  <p class="intro">Draws a schematic from a Spectre or SPICE netlist. Drag parts to adjust it, then export.
+    Your netlist never leaves this page.</p>
   <div class="cols">
     <section>
-      <div class="bar"><label for="sample">예제</label> <select id="sample"></select></div>
-      <textarea id="netlist" spellcheck="false" aria-label="넷리스트"></textarea>
-      <div class="bar"><button id="draw" class="main" type="button">그리기</button>
-        <span class="hint" style="margin:0">배치를 처음부터 다시 합니다</span></div>
-      <label class="field" id="cellrow">회로 <select id="cell"></select></label>
-      <label class="field">전원 net <input id="power" type="text" spellcheck="false"></label>
-      <label class="field">접지 net <input id="ground" type="text" spellcheck="false"></label>
-      <details open><summary>모델 종류</summary><table><tbody id="models"></tbody></table></details>
-      <details><summary>Net 표시</summary>
-        <table><thead><tr><th>Net</th><th>포트</th><th>이름표로 연결</th></tr></thead><tbody id="nets"></tbody></table></details>
+      <div class="bar"><label for="sample">Example</label> <select id="sample"></select></div>
+      <textarea id="netlist" spellcheck="false" aria-label="Netlist"></textarea>
+      <div class="bar"><button id="draw" class="main" type="button">Draw</button>
+        <span class="hint" style="margin:0">Starts a new layout</span></div>
+      <label class="field" id="cellrow">Circuit <select id="cell"></select></label>
+      <label class="field">Supply nets <input id="power" type="text" spellcheck="false"></label>
+      <label class="field">Ground nets <input id="ground" type="text" spellcheck="false"></label>
+      <details id="subbox" open><summary>Subcircuits</summary><div id="subs"></div></details>
+      <details id="modelbox" open><summary>Model types</summary><table><tbody id="models"></tbody></table></details>
+      <details><summary>Nets</summary>
+        <table><thead><tr><th>Net</th><th>Port</th><th>Connect by name</th></tr></thead><tbody id="nets"></tbody></table></details>
     </section>
     <section>
       <div class="bar">
-        <button id="mirror" type="button" title="단축키 M">좌우 뒤집기</button>
-        <button id="turn" type="button" title="단축키 R">회전 / 상하</button>
-        <button id="undo" type="button" title="Ctrl+Z">되돌리기</button>
-        <label><input id="values" type="checkbox"> 소자 값 표시</label>
+        <button id="mirror" type="button" title="Key: M">Mirror</button>
+        <button id="turn" type="button" title="Key: R">Rotate / flip</button>
+        <button id="undo" type="button" title="Ctrl+Z">Undo</button>
+        <label><input id="values" type="checkbox"> Show values</label>
       </div>
       <div id="canvas"></div>
       <p id="check" role="status"></p>
       <ul id="notes"></ul>
-      <p class="hint">소자나 포트를 끌면 배선이 따라옵니다. 선택한 뒤 화살표 키로도 옮길 수 있습니다.</p>
+      <p class="hint">Wires follow when you drag a part or a port. Arrow keys move the selected one.</p>
       <div class="bar">
         <button id="savepy" class="main" type="button">schemdraw (.py)</button>
         <button id="savesvg" type="button">SVG</button>
@@ -85,9 +87,9 @@ pre { font: 13px/1.5 var(--mono); background: #08080a; border: 1px solid var(--l
         <button id="savetex" type="button">CircuiTikZ (.tex)</button>
         <span id="status" role="status"></span>
       </div>
-      <details><summary>코드 보기</summary>
-        <div class="bar" style="margin-top:10px"><select id="lang" aria-label="코드 형식"><option value="py">schemdraw</option><option value="tex">CircuiTikZ</option></select>
-          <button id="copycode" type="button">복사</button></div>
+      <details><summary>Show code</summary>
+        <div class="bar" style="margin-top:10px"><select id="lang" aria-label="Code format"><option value="py">schemdraw</option><option value="tex">CircuiTikZ</option></select>
+          <button id="copycode" type="button">Copy</button></div>
         <pre id="code" tabindex="0"></pre></details>
     </section>
   </div>
@@ -106,7 +108,8 @@ const ANALYSES = new Set(("ac alter altergroup assert check checklimit dc dcmatc
   + "tran xf").split(" "));
 const IGNORED = new Set(("simulator global include ahdl_include parameters parameter save model ends saveoptions "
   + "nodeset ic library endlibrary section endsection real protect unprotect print").split(" "));
-const PRIMITIVES = { resistor: "res", capacitor: "cap", inductor: "ind", vsource: "vsrc", isource: "isrc", port: "vsrc" };
+const PRIMITIVES = { resistor: "res", capacitor: "cap", inductor: "ind", vsource: "vsrc", isource: "isrc", port: "vsrc",
+  tline: "tl", transformer: "xfmr" };
 
 function joinLines(text) {
   const out = [];
@@ -125,7 +128,7 @@ function parseNetlist(text) {
   const lines = joinLines(text);
   let spectre = lines.some(l => /^simulator\s+lang|^(inline\s+)?subckt\b/.test(l)
     || /^[^\s.(]+\s*\([^)=]*\)\s*[A-Za-z_]/.test(l));
-  const top = { name: "(최상위)", ports: [], insts: [] };
+  const top = { name: "(top level)", ports: [], insts: [], couplings: [] };
   const cells = new Map(), models = {}, skipped = [];
   const stack = [top];
   let depth = 0;                                // inside { } of sweep, statistics, ...
@@ -155,7 +158,7 @@ function parseNetlist(text) {
     if (/^(inline\s+)?\.?subckt\b/i.test(line)) {
       const w = line.replace(/^(inline\s+)?\.?subckt\s+/i, "").replace(/\bparams:.*$/i, "")
         .replace(/\S+\s*=\s*\S+/g, " ").replace(/[()]/g, " ").trim().split(/\s+/);
-      const cell = { name: w[0], ports: w.slice(1).map(net), insts: [] };
+      const cell = { name: w[0], ports: w.slice(1).map(net), insts: [], couplings: [] };
       cells.set(spectre ? w[0] : w[0].toLowerCase(), cell);
       stack.push(cell);
       return;
@@ -174,9 +177,15 @@ function parseNetlist(text) {
     const cell = stack[stack.length - 1];
     const add = (name, master, nodes, value) => cell.insts.push({ name: name.replace(/\\/g, ""), master,
       nodes: nodes.map(net), params, value: value || "", line });
+    if (words.some(w => /^mutual_inductor$/i.test(w)) && params.ind1 && params.ind2) {
+      cell.couplings.push({ name: paren ? paren[1] : words[0], a: params.ind1, b: params.ind2, k: params.coupling || "" });
+      return;
+    }
     if (paren && words.length) { add(paren[1], words[0], paren[2].trim().split(/\s+/)); return; }
     if (spectre && !paren && words.length >= 4) { add(words[0], words[words.length - 1], words.slice(1, -1)); return; }
     const letter = first[0], n = words.length;
+    if (!paren && letter === "k" && n >= 3) { cell.couplings.push({ name: words[0], a: words[1], b: words[2], k: words[3] || params.k || "" }); return; }
+    if (!paren && letter === "t" && n >= 5) { add(words[0], "tline", words.slice(1, 5)); return; }
     if (!paren && letter === "m" && n >= 5) { add(words[0], words[n - 1], words.slice(1, -1)); return; }
     const two = { r: "resistor", c: "capacitor", l: "inductor", v: "vsource", i: "isource" }[letter];
     if (!paren && two && n >= 3) { add(words[0], two, words.slice(1, 3), words.slice(3).join(" ")); return; }
@@ -191,19 +200,34 @@ const looksPmos = m => /p(ch|mos|fet)|^p/i.test(m) && !/n(ch|mos|fet)/i.test(m);
 const looksNmos = m => /n(ch|mos|fet)|^n/i.test(m);
 // Two-terminal process models such as spiral_std or mimcap_rf; a third node is the substrate.
 const passiveKind = m => /var|moscap/i.test(m) ? "var" : /cap|mim|mom/i.test(m) ? "cap" : looksPmos(m) && /p(ch|mos|fet)/i.test(m)
-  || /n(ch|mos|fet)/i.test(m) ? null : /^ind|ind(uctor)?(_|$)|spiral|xfmr/i.test(m) ? "ind" : /res|poly|^r[np]/i.test(m) ? "res" : null;
+  || /n(ch|mos|fet)/i.test(m) ? null : /xfmr|balun|transformer/i.test(m) ? "xfmr" : /tline|t_?line|msline|mstrip|microstrip|cpw/i.test(m) ? "tl"
+  : /^ind|ind(uctor)?(_|$)|spiral/i.test(m) ? "ind" : /res|poly|^r[np]/i.test(m) ? "res" : null;
 const isGroundName = n => /^(0|[adp]?(gnd|vss)[a-z0-9_]*!?)$/i.test(n);
 const isPowerName = n => /^[adp]?v(dd|cc)[a-z0-9_]*!?$/i.test(n);
 
 // Expand subcircuits and sort every instance into a drawable device.
 function elaborate(parsed, cell, options = {}) {
-  const devs = [], skipped = [...parsed.skipped], hidden = [], used = {};
+  const devs = [], skipped = [...parsed.skipped], hidden = [], used = {}, subs = {}, loneCouplings = [];
+  const leaves = (c, seen = []) => seen.includes(c) ? 1 : c.insts.reduce((s, i) => {
+    const sub = parsed.byName(i.master);
+    return s + (sub ? leaves(sub, [...seen, c]) : 1);
+  }, 0);
+  const masters = new Set(cell.insts.map(i => parsed.byName(i.master)).filter(Boolean));
+  const crowded = leaves(cell) > 16 || masters.size > 2;   // then draw subcircuits as blocks unless told otherwise
   const walk = (c, prefix, map, seen) => {
     for (const inst of c.insts) {
       const name = prefix + inst.name;
       const nodes = inst.nodes.map(n => map.get(n) ?? (isGroundName(n) || n.endsWith("!") ? n : prefix + n));
       const sub = parsed.byName(inst.master);
-      if (sub && !seen.includes(sub) && sub.ports.length === nodes.length) {
+      const expandable = sub && !seen.includes(sub) && sub.ports.length === nodes.length;
+      if (expandable) subs[inst.master] ??= { draw: options.subs?.[inst.master]?.draw || (crowded ? "block" : "expand"), expandable };
+      if (sub ? !expandable || subs[inst.master].draw === "block" : options.models?.[inst.master] === "blk"
+        || (!options.models?.[inst.master] && nodes.length > 4 && !passiveKind(inst.master))) {
+        if (!sub && nodes.length < 5) used[inst.master] = "blk";
+        devs.push({ name, kind: "blk", model: inst.master, sub, nodes, value: "", pins: Object.fromEntries(nodes.map((n, i) => ["#" + i, n])) });
+        continue;
+      }
+      if (expandable) {
         walk(sub, name + ".", new Map(sub.ports.map((p, i) => [p, nodes[i]])), [...seen, sub]);
         continue;
       }
@@ -214,6 +238,18 @@ function elaborate(parsed, cell, options = {}) {
       if (prim && nodes.length >= 2) {
         if (!builtin) used[inst.master] = prim;
         const p = inst.params;
+        const four = nodes.length >= 4;
+        if (prim === "xfmr" || (prim === "tl" && four && nodes[1] !== nodes[3] && !(isGroundName(nodes[1]) && isGroundName(nodes[3])))) {
+          if (prim === "tl" || !four) { skipped.push(inst.line); continue; }
+          devs.push({ name, kind: "xfmr", pins: { p: nodes[0], n: nodes[1], p2: nodes[2], n2: nodes[3] },
+            value: p.n1 && p.n2 ? `${p.n1}:${p.n2}` : "" });
+          continue;
+        }
+        if (prim === "tl") {
+          devs.push({ name, kind: "tl", pins: { p: nodes[0], n: nodes[four ? 2 : 1] },
+            value: [p.z0 && p.z0 + "\u03a9", p.nl ? p.nl + "\u03bb" : p.len || p.l || p.td].filter(Boolean).join(", ") });
+          continue;
+        }
         const value = inst.value || { res: p.r, cap: p.c, ind: p.l }[prim] || p.dc || "";
         devs.push({ name, kind: prim, pins: { p: nodes[0], n: nodes[1] }, value, bulk: builtin ? undefined : nodes[2] });
       } else if ((nodes.length === 4 || nodes.length === 3) && !sub) {
@@ -221,6 +257,16 @@ function elaborate(parsed, cell, options = {}) {
         devs.push({ name, kind: "mos", model: inst.master, value: [p.w, p.l].filter(Boolean).join("/"),
           pins: { d: nodes[0], g: nodes[1], s: nodes[2] }, bulk: nodes[3] });
       } else skipped.push(inst.line);
+    }
+    // Two coupled inductors become a transformer, unless they meet in a net, as in a center-tapped coil.
+    for (const k of c.couplings) {
+      const find = n => devs.find(d => d.kind === "ind" && d.name.toLowerCase() === (prefix + n).toLowerCase());
+      const a = find(k.a), b = find(k.b), nets = a && b ? Object.values(a.pins).filter(n => !isGroundName(n)) : [];
+      const once = n => c.couplings.filter(q => [q.a, q.b].some(m => m.toLowerCase() === n.toLowerCase())).length === 1;
+      if (!a || !b || a === b || !once(k.a) || !once(k.b) || nets.some(n => Object.values(b.pins).includes(n))) { loneCouplings.push(prefix + k.name); continue; }
+      devs.splice(devs.indexOf(b), 1);
+      devs[devs.indexOf(a)] = { name: prefix + k.name, kind: "xfmr", coils: [a.name, b.name], value: k.k && "k=" + k.k,
+        pins: { p: a.pins.p, n: a.pins.n, p2: b.pins.p, n2: b.pins.n } };
     }
   };
   walk(cell, "", new Map(cell.ports.map(p => [p, p])), [cell]);
@@ -243,6 +289,29 @@ function elaborate(parsed, cell, options = {}) {
   if (!power.length && !options.power)
     power = [...new Set(mos.filter(d => d.kind === "pmos" && d.bulk && d.bulk !== d.pins.s).map(d => d.bulk))];
 
+  const boxes = devs.filter(d => d.kind === "blk");
+  const shape = d => shapeBlock(d, subs[d.model] ??= { draw: "block" }, options.subs?.[d.model], power, ground, parsed);
+  boxes.forEach(shape);
+  for (const d of boxes) for (const [k, n] of Object.entries(d.pins)) {
+    const driven = boxes.some(e => Object.keys(e.pins).some(q => e.pins[q] === n && e.pinAt[q].side === "right")) || mos.some(m => m.pins.d === n);
+    const info = subs[d.model], id = d.pinAt[k].full;
+    if (driven || !info.unsure.has(id) || !boxes.some(e => e !== d && Object.values(e.pins).includes(n))) continue;
+    info.sides[id] = "right";
+    boxes.filter(e => e.model === d.model).forEach(shape);
+  }
+  for (const d of devs) {
+    if (d.kind !== "xfmr") continue;
+    // The winding at the drains, or else the one away from the gates, comes first.
+    const drains = w => w.some(n => mos.some(m => m.pins.d === n)), gates = w => w.some(n => mos.some(m => m.pins.g === n));
+    const one = [d.pins.p, d.pins.n], two = [d.pins.p2, d.pins.n2];
+    if ((drains(two) && !drains(one)) || (gates(one) && !gates(two) && !drains(one))) {
+      d.pins = { p: two[0], n: two[1], p2: one[0], n2: one[1] };
+      d.coils?.reverse();
+      if (/^\S+:\S+$/.test(d.value)) d.value = d.value.split(":").reverse().join(":");
+    }
+    d.flip2 = ground.includes(d.pins.p2) && !ground.includes(d.pins.n2);
+  }
+
   // Test-bench sources from a net to ground: show the net as a port instead.
   const ports = new Set(cell.ports.filter(p => !power.includes(p) && !ground.includes(p)));
   const keep = devs.filter(d => {
@@ -257,13 +326,15 @@ function elaborate(parsed, cell, options = {}) {
   for (const d of keep) for (const [pin, n] of Object.entries(d.pins)) (pinsOf[n] ??= []).push(pin);
   for (const n of Object.keys(pinsOf)) {
     if (power.includes(n) || ground.includes(n)) continue;
-    if (pinsOf[n].every(p => p === "g") || /(^|\.|_)v?o(ut)?[pnm+-]?$|out/i.test(n)) ports.add(n);
+    const at = keep.filter(d => Object.values(d.pins).includes(n));
+    if (at.every(d => d.kind === "blk" ? at.length === 1 || Object.keys(d.pins).every(k => d.pins[k] !== n || d.pinAt[k].side !== "right")
+      : isMos(d) && d.pins.d !== n && d.pins.s !== n) || /(^|\.|_)v?o(ut)?[pnm+-]?$|out/i.test(n)) ports.add(n);
   }
   for (const p of [...ports]) if (!pinsOf[p]) ports.delete(p);
   if (options.ports) for (const [n, on] of Object.entries(options.ports)) if (on && pinsOf[n]) ports.add(n); else ports.delete(n);
 
   const bulk = keep.filter(d => d.bulk && isMos(d) && d.bulk !== d.pins.s && !(d.kind === "pmos" ? power : ground).includes(d.bulk));
-  return { devs: keep, power, ground, ports: [...ports], models: used, skipped, hidden, unsure, bulk,
+  return { devs: keep, power, ground, ports: [...ports], models: used, subs, loneCouplings, skipped, hidden, unsure, bulk,
     nets: Object.keys(pinsOf).filter(n => !power.includes(n) && !ground.includes(n)) };
 }
 
@@ -274,6 +345,100 @@ const ROT = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const SIDE = { left: [-1, 0], right: [1, 0], up: [0, 1], down: [0, -1] };
 const gateSide = d => d.mirror ? 1 : -1;        // the gate is on the left unless mirrored
 
+const isMulti = d => d.kind === "xfmr" || d.kind === "blk";   // more than one signal path
+const COILS = 3;                                // distance between the windings of a transformer
+
+// What a subcircuit is, judging by its name, its pins and what is inside.
+const SHAPES = { box: "Box", amp: "Amplifier", inv: "Inverter", buf: "Buffer", mixer: "Mixer", osc: "Oscillator" };
+function guessShape(name, sub, parsed) {
+  const has = re => re.test(name), pins = sub ? sub.ports : [];
+  const mos = sub ? sub.insts.filter(i => i.nodes.length === 4 && !parsed.byName(i.master)).map(i => i.nodes) : [];
+  const pairs = test => mos.some((a, i) => mos.some((b, j) => i < j && test(a, b)));
+  const crossed = pairs((a, b) => a[0] === b[1] && a[1] === b[0]);
+  const coupled = pairs((a, b) => a[2] === b[2] && a[1] !== b[1] && a[0] !== b[0] && !isGroundName(a[2]) && !isPowerName(a[2]));
+  if (has(/mix|gilbert/i) || ["rf", "lo", "if"].every(w => pins.some(p => p.toLowerCase().startsWith(w)))) return "mixer";
+  if (has(/vco|dco|osc/i) || (crossed && sub.insts.some(i => /^ind|^l/i.test(i.master)))) return "osc";
+  if (has(/inv|^not/i) || (mos.length === 2 && sub.insts.length === 2 && mos[0][0] === mos[1][0] && mos[0][1] === mos[1][1])) return "inv";
+  if (has(/buf/i)) return "buf";
+  if (has(/ota|op_?a|amp|lna|(^|_)pa(_|\d|$)|vga|tia/i) || (coupled && !crossed)) return "amp";
+  return "box";
+}
+
+// Maps (along the windings, across them) to the drawing. The second winding is on the right or above.
+const xfmrAt = d => (a, c) => {
+  const [dx, dy] = ROT[d.rot || 0], m = d.mirror ? -1 : 1;
+  return dy ? [d.x + c * m, d.y + a * dy] : [d.x + a * dx, d.y + c * m];
+};
+
+// A subcircuit drawn as one symbol: inputs left, outputs right. Supplies are left out unless asked for.
+function shapeBlock(d, info, wish, power, ground, parsed) {
+  const label = i => d.sub ? d.sub.ports[i] : "", outName = n => /(^|[._])(v?o(ut)?|q|y|z)[0-9pnbm_+-]*$|out/i.test(n);
+  d.shape = info.shape = wish?.shape || info.shape || guessShape(d.model, d.sub, parsed);
+  info.sides ??= {}; info.unsure ??= new Set(); info.pins ??= d.nodes.map((n, i) => ({ name: label(i) || String(i + 1), net: n }));
+  const sideOf = i => {
+    const id = info.pins[i]?.name;
+    if (wish?.sides?.[id]) return wish.sides[id];
+    if (info.sides[id]) return info.sides[id];
+    if (power.includes(d.nodes[i]) || ground.includes(d.nodes[i])) return "hidden";
+    if (d.shape === "mixer" && /^v?lo/i.test(label(i))) return "down";
+    if (d.shape === "mixer" && /^v?(if|bb)/i.test(label(i)) || outName(label(i) || d.nodes[i])) return "right";
+    const isFet = q => q.nodes.length === 4 && !parsed.byName(q.master) && !PRIMITIVES[q.master.toLowerCase()] && !passiveKind(q.master);
+    const at = d.sub ? d.sub.insts.filter(isFet).flatMap(q => q.nodes.map((n, k) => n === label(i) ? k : -1)).filter(k => k >= 0) : [];
+    if (!at.length) info.unsure.add(id);
+    return at.length && at.every(k => k === 0) ? "right" : "left";
+  };
+  const lists = { left: [], right: [], up: [], down: [], hidden: [] };
+  d.nodes.forEach((_, i) => { const s = sideOf(i); info.sides[info.pins[i].name] = s; lists[s].push(i); });
+  const tall = Math.max(lists.left.length, lists.right.length), flat = Math.max(lists.up.length, lists.down.length);
+  const long = list => Math.max(0, ...list.map(i => label(i).length)) * 0.4;
+  d.hh = { inv: 2, buf: 2, amp: 3 }[d.shape] || 2;
+  if (d.shape === "box") {
+    d.hw = Math.max(3, Math.ceil((long(lists.left) + long(lists.right) + d.model.length * 0.45) / 2 + 1), flat);
+    d.hh = Math.max(2, tall);
+  } else if (d.shape === "mixer" || d.shape === "osc") d.hw = d.hh = Math.max(2, tall, flat);
+  else d.hw = d.hh = Math.max(d.hh, tall + 1, flat);
+  d.pinAt = {};
+  for (const side of Object.keys(SIDE)) lists[side].forEach((i, k) => {
+    const c = lists[side].length - 1, name = label(i);
+    const sign = d.shape === "amp" && side === "left" && lists.left.length > 1 ? /(p|\+)$/i.test(name) ? "+" : /(n|m|-)$/i.test(name) ? "\u2212" : "" : "";
+    d.pinAt["#" + i] = { side, name: d.shape === "box" ? name : sign, full: info.pins[i].name,
+      at: side === "left" ? [-d.hw - 1, c - 2 * k] : side === "right" ? [d.hw + 1, c - 2 * k] : [2 * k - c, side === "up" ? d.hh + 1 : -d.hh - 1] };
+  });
+  d.title = d.shape === "box" || (d.shape === "amp" && d.model.length < 5) ? d.model : "";
+  d.pins = Object.fromEntries(Object.entries(d.pins).filter(([k]) => d.pinAt[k]));
+}
+// Lines and circles of such a symbol, around (0, 0).
+function blockArt(d) {
+  const { hw, hh, shape } = d, m = d.mirror ? -1 : 1, lines = [], circles = [];
+  const round = shape === "mixer" || shape === "osc", tip = shape === "inv" ? hw - 0.6 : hw;
+  const edge = ([x, y], side) => {              // where the lead from a pin meets the outline
+    const flat = side === "left" || side === "right", s = Math.sign(flat ? x : y);
+    if (round) return flat ? [s * Math.sqrt(hw * hw - y * y), y] : [x, s * Math.sqrt(hh * hh - x * x)];
+    if (shape === "box" || side === "left") return flat ? [s * hw, y] : [x, s * hh];
+    if (side === "right") return y ? [tip - (tip + hw) * Math.abs(y) / hh, y] : [hw, 0];
+    return [x, s * Math.max(0, hh * (tip - x) / (tip + hw))];
+  };
+  if (shape === "box") lines.push([[-hw, -hh], [-hw, hh], [hw, hh], [hw, -hh], [-hw, -hh]]);
+  else if (round) circles.push([0, 0, hw]);
+  else lines.push([[-hw, -hh], [-hw, hh], [tip, 0], [-hw, -hh]]);
+  if (shape === "inv") circles.push([hw - 0.3, 0, 0.3]);
+  const c = hw * Math.SQRT1_2;
+  if (shape === "mixer") lines.push([[-c, -c], [c, c]], [[-c, c], [c, -c]]);
+  if (shape === "osc") lines.push(Array.from({ length: 33 }, (_, i) => [(i / 16 - 1) * hw * 0.55, Math.sin(i / 16 * Math.PI) * hw * 0.35]));
+  for (const { side, at } of Object.values(d.pinAt)) lines.push([at, edge(at, side)]);
+  return { lines: lines.map(l => l.map(([x, y]) => [x * m, y])), circles: circles.map(([x, y, q]) => [x * m, y, q]) };
+}
+// The direction in which a wire leaves a pin.
+function pinSide(d, pin) {
+  if (d.kind === "blk") {
+    const s = d.pinAt[pin].side;
+    return d.mirror && s === "left" ? "right" : d.mirror && s === "right" ? "left" : s;
+  }
+  if (pin === "g") return gateSide(d) > 0 ? "right" : "left";
+  const [x, y] = pinPos(d)[pin];
+  return isVertical(d) ? (y > d.y ? "up" : "down") : x > d.x ? "right" : "left";
+}
+
 // Mosfets: source and drain at x, 2 above and below; gate 2 to the side.
 function pinPos(d) {
   if (d.kind === "port") return { port: [d.x, d.y] };
@@ -281,10 +446,15 @@ function pinPos(d) {
     const drainUp = (d.kind === "nmos") !== !!d.flip;
     return { d: [d.x, d.y + (drainUp ? 2 : -2)], g: [d.x + 2 * gateSide(d), d.y], s: [d.x, d.y + (drainUp ? -2 : 2)] };
   }
+  if (d.kind === "blk") return Object.fromEntries(Object.entries(d.pinAt).map(([k, s]) => [k, [d.x + s.at[0] * (d.mirror ? -1 : 1), d.y + s.at[1]]]));
+  if (d.kind === "xfmr") {
+    const at = xfmrAt(d), f = d.flip2 ? -2 : 2;
+    return { p: at(2, 0), n: at(-2, 0), p2: at(f, COILS), n2: at(-f, COILS) };
+  }
   const [dx, dy] = ROT[d.rot || 0];
   return { p: [d.x + 2 * dx, d.y + 2 * dy], n: [d.x - 2 * dx, d.y - 2 * dy] };
 }
-const isVertical = d => isMos(d) || (d.rot || 0) % 2 === 0;
+const isVertical = d => isMos(d) || d.kind === "blk" || (d.rot || 0) % 2 === 0;
 
 function bounds(d) {
   if (d.kind === "port") {
@@ -292,12 +462,18 @@ function bounds(d) {
     return [d.x + Math.min(0, 3 * dx), d.y + Math.min(0, 2 * dy), d.x + Math.max(0, 3 * dx), d.y + Math.max(0, 2 * dy)];
   }
   if (isMos(d)) return [d.x - 2, d.y - 2, d.x + 2, d.y + 2];
-  return isVertical(d) ? [d.x - 1, d.y - 2, d.x + 2, d.y + 2] : [d.x - 2, d.y - 1, d.x + 2, d.y + 1];
+  if (d.kind === "blk") return [d.x - d.hw - 1, d.y - d.hh - 1, d.x + d.hw + 1, d.y + d.hh + 1];
+  if (d.kind === "xfmr") {
+    const [a, b] = [xfmrAt(d)(-2, -1), xfmrAt(d)(2, COILS + 1)];
+    return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  }
+  return isVertical(d) ? [d.x - (d.mirror ? 2 : 1), d.y - 2, d.x + (d.mirror ? 1 : 2), d.y + 2] : [d.x - 2, d.y - 1, d.x + 2, d.y + 1];
 }
 const overlaps = (a, b, gap = 0) => a[0] < b[2] + gap && b[0] < a[2] + gap && a[1] < b[3] + gap && b[1] < a[3] + gap;
 
 // -------------------------------------------------------------- placement
-const COL = 8, ROW = 6, GAP = 12;
+// One pitch everywhere, so that the wires between neighbors have the same length.
+const PITCH = 5, TAPPED = 6, GAP = 10;          // TAPPED leaves room for a node between two parts
 
 class Sets {                                    // union-find
   constructor() { this.up = new Map(); }
@@ -305,17 +481,18 @@ class Sets {                                    // union-find
   join(a, b) { a = this.find(a); b = this.find(b); if (a !== b) this.up.set(b, a); }
 }
 
-function place(circuit) {
+function place(circuit, { wide = false } = {}) {   // wide: room for device values
   const { devs, power, ground, ports } = circuit;
   const rail = n => power.includes(n) || ground.includes(n);
-  const order = new Map(devs.map((d, i) => [d, i]));
+  const order = new Map(devs.map((d, i) => [d, i])), COL = circuit.col = wide ? 8 : 6;
   const mean = list => list.reduce((s, v) => s + v, 0) / list.length;
   const has = (d, n) => Object.values(d.pins).includes(n);
   const mosAt = n => devs.some(d => isMos(d) && (d.pins.d === n || d.pins.s === n));
-  for (const d of devs) { d.x = d.y = 0; d.mirror = d.flip = false; d.rot = 0; }
+  for (const d of devs) { d.x = d.y = 0; d.mirror = d.flip = d.free = false; d.rot = 0; }
 
   // 1. Find the current paths: steps up from ground and down from power.
-  const passive = devs.filter(d => !isMos(d) && !isCap(d));
+  const passive = devs.filter(d => !isMos(d) && !isCap(d) && d.kind !== "blk"
+    && (d.kind !== "xfmr" || rail(d.pins.p) !== rail(d.pins.n)));
   const pathPins = n => devs.reduce((c, d) => c + (isCap(d) ? 0
     : Object.values(d.pins).filter(m => m === n).length), 0);
   const mosList = devs.filter(isMos);
@@ -329,7 +506,7 @@ function place(circuit) {
         if (found.has(d)) continue;
         let far = null;
         if (d.kind === kind && d.pins.s === n) far = d.pins.d;
-        else if (passive.includes(d) && has(d, n)) {
+        else if (passive.includes(d) && (d.pins.p === n || d.pins.n === n)) {
           far = d.pins.p === n ? d.pins.n : d.pins.p;
           // Past a branching net, continue only into source degeneration.
           if (!rail(n) && pathPins(n) > 2 && !(pathPins(far) === 2 && mosList.some(m => m.kind === kind && m.pins.s === far))) far = null;
@@ -352,11 +529,17 @@ function place(circuit) {
     return nets.some(n => !rail(n) && mosAt(n)) || (nets.some(n => power.includes(n)) && nets.some(n => ground.includes(n)));
   };
   const stack = [], twins = [];
+  // A winding between two drains lies across them, like the coil of a tank.
+  const across = d => d.kind === "xfmr" && [d.pins.p, d.pins.n].every(n => !rail(n) && devs.some(m => isMos(m) && m.pins.d === n));
   for (const d of devs) {
     const u = up.get(d), w = down.get(d);
     if (isMos(d)) {
       const n = d.kind === "nmos";
       stack.push(Object.assign(d, { low: n, depth: (n ? u : w)?.depth || 1, top: n ? d.pins.d : d.pins.s, bot: n ? d.pins.s : d.pins.d }));
+    } else if (across(d)) {
+      continue;
+    } else if (isMulti(d) && !((u || w) && useful(d) && (mosAt(d.pins.p) || mosAt(d.pins.n)))) {
+      stack.push(Object.assign(d, { free: true, low: true, depth: 1, top: null, bot: null }));
     } else if ((u || w) && useful(d)) {
       const low = !w || (u && u.depth <= w.depth), at = low ? u : w;
       Object.assign(d, { low, depth: at.depth, top: low ? at.far : at.near, bot: low ? at.near : at.far });
@@ -366,16 +549,16 @@ function place(circuit) {
   }
   // Parts in parallel with a load (an LC tank to the supply) stand next to it.
   for (const d of devs) {
-    if (isMos(d)) continue;
-    const main = stack.find(e => e !== d && !isMos(e) && has(d, e.pins.p) && has(d, e.pins.n) && !twins.some(t => t.d === e)
+    if (isMos(d) || isMulti(d)) continue;
+    const main = stack.find(e => e !== d && !isMos(e) && !isMulti(e) && has(d, e.pins.p) && has(d, e.pins.n) && !twins.some(t => t.d === e)
       && (!stack.includes(d) || order.get(e) < order.get(d)));
     if (!main) continue;
     twins.push({ d, main });
     if (stack.includes(d)) stack.splice(stack.indexOf(d), 1);
   }
-  const loose = devs.filter(d => !stack.includes(d) && !twins.some(t => t.d === d));
-  const shunts = loose.filter(d => Object.values(d.pins).some(rail)), cross = loose.filter(d => !shunts.includes(d));
-  const active = new Set(stack.flatMap(d => Object.values(d.pins)).filter(n => !rail(n)));
+  const lying = devs.filter(across), loose = devs.filter(d => !stack.includes(d) && !lying.includes(d) && !twins.some(t => t.d === d));
+  const shunts = loose.filter(d => Object.values(d.pins).some(rail)), cross = loose.filter(d => !Object.values(d.pins).some(rail));
+  const active = new Set([...stack, ...lying].flatMap(d => Object.values(d.pins)).filter(n => !rail(n)));
 
   // Series parts, such as Cin-Lg or Rz-Cc, form chains. Shunts to a rail do not break a chain.
   const chains = [], taken = new Set();
@@ -397,6 +580,18 @@ function place(circuit) {
     chains.push(chain);
   }
   const ends = c => [c.nets[0], c.nets[c.nets.length - 1]];
+  // Whatever leads to ground hangs down from its net: single parts, and chains such as a loop filter's R and C.
+  const downs = [];
+  for (const d of [...shunts]) {
+    const n = Object.values(d.pins).find(m => !rail(m)), g = Object.values(d.pins).find(m => ground.includes(m));
+    if (n === undefined || g === undefined) continue;
+    shunts.splice(shunts.indexOf(d), 1);
+    const c = chains.find(c => ends(c).includes(n) && ends(c).some(m => m !== n && active.has(m)));
+    if (!c || active.has(n) || ports.includes(n) || devs.filter(e => has(e, n)).length !== 2) { downs.push({ net: n, parts: [d], nets: [n, g] }); continue; }
+    if (c.nets[0] === n) { c.parts.reverse(); c.nets.reverse(); }
+    chains.splice(chains.indexOf(c), 1);
+    downs.push({ net: c.nets[0], parts: [...c.parts, d], nets: [...c.nets, g] });
+  }
   const turnAround = c => { c.parts.reverse(); c.nets.reverse(); };
   const splitAt = new Set();
   for (const c of [...chains]) {                // two bias feeds that meet at a port are not a bridge
@@ -407,21 +602,26 @@ function place(circuit) {
   }
   const bridges = chains.filter(c => ends(c).every(n => active.has(n)));
   const hanging = chains.filter(c => !bridges.includes(c));
+  for (const d of lying) bridges.unshift({ parts: [d], nets: [d.pins.p, d.pins.n], lying: true });
 
-  // 2. Rows. Leave room in the middle for bridges and for the wires of cross-coupled pairs.
+  // 2. Rows. Leave room in the middle for bridges and for wires that must cross.
   const mos = stack.filter(isMos);
-  const crossed = kind => mos.some(d => d.kind === kind && mos.some(e => e !== d && e.kind === kind
-    && e.pins.g === d.pins.d && d.pins.g === e.pins.d)) ? 3 : 0;
   const lowRows = Math.max(0, ...stack.filter(d => d.low).map(d => d.depth));
   const highRows = Math.max(0, ...stack.filter(d => !d.low).map(d => d.depth));
   const shared = n => mos.filter(d => d.kind === "nmos" && d.pins.d === n && !rail(d.pins.s)).length > 1;
-  const roomLow = crossed("nmos"), roomHigh = crossed("pmos") + ([...active].filter(shared).length > 1 ? 2 : 0)
-    + (twins.some(q => !q.main.low) && hanging.length ? 2 : 0);
-  const midY = (lowRows - 1) * ROW + 4 + roomLow;
-  const trackY = midY + 4 * bridges.length;     // free track for outputs
-  const topY = trackY + roomHigh + 4;           // lowest row of the upper half
-  const highY = depth => topY + (highRows - depth) * ROW;
-  for (const d of stack) d.y = d.low ? (d.depth - 1) * ROW : highY(d.depth);
+  // A bias line to three or more gates needs a track of its own to pass the middle one.
+  const lift = (isLow, rows) => rows > 1 && mos.some(d => d.low === isLow && d.depth === 1
+    && mos.filter(e => e.low === isLow && e.depth === 1 && e.pins.g === d.pins.g).length > 2) ? 1 : 0;
+  const liftLow = lift(true, lowRows), liftHigh = lift(false, highRows);
+  const low = (lowRows - 1) * PITCH + liftLow, n = bridges.length;
+  const midY = low + 4;                         // lowest bridge
+  const tall = lying.length ? COILS + 2 : 0;      // room for the winding above
+  const trackY = n ? midY + 4 * (n - 1) + 3 + tall : low + 3;     // free track for outputs
+  const roomHigh = ([...active].filter(shared).length > 1 ? 2 : 0) + (twins.some(q => !q.main.low && hanging.some(c => ends(c).some(n => has(q.main, n)))) ? 2 : 0);
+  // Lowest row of the upper half. A passive load gets the same lead to its node as to the supply.
+  const topY = trackY + roomHigh + (stack.some(d => !d.low && d.depth === highRows && !isMos(d)) ? 3 : 2);
+  const highY = depth => topY + (highRows - depth) * PITCH + (depth === 1 ? liftHigh : 0);
+  for (const d of stack) d.y = d.low ? (d.depth - 1) * PITCH + (d.depth > 1 ? liftLow : 0) : highY(d.depth);
 
   // 3. Columns: join an element to the one carrying its current.
   const cols = new Sets(), blocks = new Sets(), centers = [];
@@ -440,7 +640,7 @@ function place(circuit) {
   const sources = (list, kind) => list.length > 1 && list.every(d => d.kind === kind
     || (!isMos(d) && mos.some(m => m.kind === kind && m.pins.s === (kind === "nmos" ? d.top : d.bot))));
   let turns = 0;
-  for (const n of [...new Set(stack.flatMap(d => [d.top, d.bot]))].filter(n => !rail(n))) {
+  for (const n of [...new Set(stack.flatMap(d => [d.top, d.bot]))].filter(n => n !== null && !rail(n))) {
     const above = prefer(stack.filter(d => d.bot === n)), below = prefer(stack.filter(d => d.top === n));
     const pairUp = sources(above, "nmos");
     const pairDown = sources(below, "pmos");
@@ -457,6 +657,15 @@ function place(circuit) {
       if (same) below.forEach(b => blocks.join(a, b));
     }
   }
+  // Two grounded transistors that share a tank or a winding are a pair as well.
+  const facing = [];
+  for (const d of mos) for (const e of mos) {
+    if (order.get(d) >= order.get(e) || d.kind !== e.kind || d.y !== e.y || d.pins.g === e.pins.g || !rail(d.pins.s) || !rail(e.pins.s)) continue;
+    const feeds = (a, b) => a.pins.d === b.pins.g, drains = bridges.some(c => ends(c).includes(d.pins.d) && ends(c).includes(e.pins.d));
+    const winding = devs.some(x => x.kind === "xfmr" && [[x.pins.p, x.pins.n], [x.pins.p2, x.pins.n2]].some(w => w.includes(d.pins.g) && w.includes(e.pins.g)));
+    if (feeds(d, e) !== feeds(e, d) || !(drains || winding)) continue;
+    facing.push([d, e]); blocks.join(d, e);
+  }
   const colIds = [...new Set(stack.map(d => cols.find(d)))];
   const centerOf = new Map();
   for (const [one, pair] of centers)
@@ -467,9 +676,17 @@ function place(circuit) {
   const blockIds = [...new Set(colIds.map(c => blocks.find(c)))];
   const inBlock = b => stack.filter(d => blocks.find(d) === b);
   const first = b => Math.min(...inBlock(b).map(d => order.get(d)));
-  const outsOf = b => new Set(inBlock(b).filter(isMos).map(d => d.pins.d).filter(n => !rail(n)));
+  const sided = (d, list) => Object.keys(d.pins).filter(k => d.kind === "blk" ? list.includes(d.pinAt[k].side) : list.includes(k));
+  const outPins = d => isMos(d) ? ["d"] : isMulti(d) ? sided(d, ["right", "p2", "n2"]) : [];
+  const inPins = d => isMos(d) ? ["g"] : d.free ? sided(d, ["left", "up", "down", "p", "n"]) : [];
+  const netsOf = (b, pins) => new Set(inBlock(b).flatMap(d => pins(d).map(k => d.pins[k])).filter(n => !rail(n)));
+  const outsOf = b => {
+    const outs = netsOf(b, outPins);
+    for (const d of lying) if (outs.has(d.pins.p)) for (const n of [d.pins.p2, d.pins.n2]) if (!rail(n)) outs.add(n);
+    return outs;
+  };
   const drives = (a, b) => {
-    const outs = outsOf(a), gates = new Set(inBlock(b).filter(isMos).map(d => d.pins.g));
+    const outs = outsOf(a), gates = netsOf(b, inPins);
     return [...outs].some(n => gates.has(n))
       || bridges.some(c => { const [p, q] = ends(c); return (outs.has(p) && gates.has(q)) || (outs.has(q) && gates.has(p)); })
       || (inBlock(b).every(d => !isMos(d)) && inBlock(b).some(d => outs.has(d.top) || outs.has(d.bot)));
@@ -479,6 +696,21 @@ function place(circuit) {
     const load = b => todo.filter(a => a !== b && drives(a, b)).length;
     todo.sort((a, b) => load(a) - load(b) || first(a) - first(b));
     sorted.push(todo.shift());
+  }
+  // Blocks and floating transformers line up with what drives them, or with what they drive.
+  const set = new Set(stack.filter(d => !d.free));
+  for (const b of sorted) for (const d of inBlock(b)) {
+    if (!d.free) continue;
+    d.y = 0;
+    const yAt = (pins, other) => {
+      for (const k of pins) for (const e of set) for (const q of other(e)) {
+        if (rail(d.pins[k]) || e.pins[q] !== d.pins[k]) continue;
+        return (isMos(e) && q === "d" ? trackY : pinPos(e)[q][1]) - pinPos(d)[k][1];
+      }
+      return null;
+    };
+    d.y = yAt(inPins(d), outPins) ?? yAt(outPins(d), inPins) ?? (set.size ? trackY - 2 : 0);
+    set.add(d);
   }
   const isDiode = d => isMos(d) && d.pins.g === d.pins.d;
   const blockOfNet = n => sorted.findLastIndex(b => inBlock(b).some(d => has(d, n)));
@@ -506,7 +738,7 @@ function place(circuit) {
     return [...roots, ...inside].flatMap(walk);
   };
   const leaves = new Map(sorted.map(b => [b, leavesOf(b)]));
-  const pitch = b => Math.max(COL, ...bridges.filter(c => ends(c).every(n => outsOf(b).has(n))).map(c => 6 * c.parts.length + 2));
+  const pitch = b => Math.max(COL, ...bridges.filter(c => ends(c).every(n => outsOf(b).has(n))).map(c => TAPPED * c.parts.length));
 
   const setX = (c, x) => members(c).forEach(d => { d.x = x; });
   const layout = gaps => {
@@ -529,12 +761,18 @@ function place(circuit) {
       const coupled = pair.some(e => e !== d && e.pins.d === d.pins.g);
       const differ = pair.every(e => e === d || e.pins.g !== d.pins.g);
       const sameGate = mos.filter(e => e !== d && e.pins.g === d.pins.g && e.x !== d.x && e.y === d.y);
-      if (pair.length > 1 && !coupled && differ) d.mirror = d.x > mean(pair.map(e => e.x));
+      const face = facing.find(f => f.includes(d));
+      if (face) d.mirror = (d === face[1]) !== (face[0].pins.g === face[1].pins.d);
+      else if (pair.length > 1 && !coupled && differ) d.mirror = d.x > mean(pair.map(e => e.x));
       else {
         const drivers = sameGate.length ? sameGate
           : stack.filter(e => e.x !== d.x && (e.top === d.pins.g || e.bot === d.pins.g));
         d.mirror = drivers.length > 0 && mean(drivers.map(e => e.x)) > d.x;
       }
+    }
+    for (const d of stack) if (d.kind === "xfmr" && !d.free) {
+      const xs = inBlock(blocks.find(d)).map(e => e.x);
+      d.mirror = d.x < mean([Math.min(...xs), Math.max(...xs)]);
     }
   };
 
@@ -542,7 +780,7 @@ function place(circuit) {
   const hints = new Map();
   let reach = [];
   const extras = () => {
-    reach = sorted.map(b => { const xs = inBlock(b).map(d => d.x); return [Math.min(...xs), Math.max(...xs)]; });
+    reach = sorted.map(b => { const xs = inBlock(b).flatMap(d => isMulti(d) ? Object.values(pinPos(d)).map(q => q[0]) : d.x); return [Math.min(...xs), Math.max(...xs)]; });
     hints.clear();
     const spots = new Map(), done = new Set();
     const put = (d, x, y, rot, block) => {
@@ -553,11 +791,13 @@ function place(circuit) {
       const block = sorted.indexOf(blocks.find(main)), xs = inBlock(sorted[block]).map(e => e.x);
       const side = main.x < mean([Math.min(...xs), Math.max(...xs)]) ? -1 : 1;
       const nth = twins.filter(t => t.main === main).findIndex(t => t.d === d) + 1;
-      put(d, main.x + 5 * nth * side, main.y, d.pins.p === main.pins.p ? main.rot : (main.rot + 2) % 4, block);
+      put(d, main.x + PITCH * nth * side, main.y, d.pins.p === main.pins.p ? main.rot : (main.rot + 2) % 4, block);
     }
+    const drop = (c, x, y, block) => c.parts.forEach((d, k) => put(d, x, y - PITCH * k, d.pins.p === c.nets[k] ? 0 : 2, block));
     const netX = n => {
       const at = stack.filter(d => d.top === n || d.bot === n);
-      return at.length ? mean(at.map(d => d.x)) : mean(mos.filter(d => d.pins.g === n).map(d => pinPos(d).g[0]));
+      return at.length ? mean(at.map(d => d.x))
+        : mean([...stack, ...lying].flatMap(d => Object.keys(d.pins).filter(k => d.pins[k] === n).map(k => pinPos(d)[k][0])));
     };
     bridges.forEach((c, i) => {
       if (netX(c.nets[0]) > netX(c.nets[c.nets.length - 1])) turnAround(c);
@@ -565,10 +805,11 @@ function place(circuit) {
       let mid = Math.round(mean(ends(c).map(netX)));
       const [xa, xb] = ends(c).map(netX);
       if (xb - xa < 6 * n - 2) mid = mosAt(c.nets[0]) ? Math.round(xa) + 3 * n : Math.round(xb) - 3 * n;   // feedback around one transistor
-      const y = midY + 4 * (bridges.length - 1 - i);
+      const y = midY + 4 * (bridges.length - 1 - i) + (c.lying && bridges.length > 1 ? 1 : 0);
       c.parts.forEach((d, k) => {
         const x = mid - 3 * (n - 1) + 6 * k;
         put(d, x, y, d.pins.p === c.nets[k] ? 3 : 1, -1);
+        if (c.lying) { d.mirror = false; d.flip2 = ground.includes(d.pins.p2) ? d.rot === 1 : ground.includes(d.pins.n2) && d.rot === 3; }
         if (k < n - 1) {
           spots.set(c.nets[k + 1], { x: x + 3, y, dir: 1, block: -1, bridge: true });
           hints.set(c.nets[k + 1], { x: x + 3, y, side: "up" });
@@ -583,15 +824,33 @@ function place(circuit) {
         const all = inBlock(sorted[block]).map(d => d.x), mid = (Math.min(...all) + Math.max(...all)) / 2;
         const dir = mean(chan.map(d => d.x)) < mid ? -1 : 1;
         let x = (dir < 0 ? Math.min : Math.max)(...chan.map(d => d.x));
-        for (const d of shunts) if (has(d, n)) {
-          x += 8 * dir;
-          const low = Object.values(d.pins).some(m => ground.includes(m));
-          put(d, x, low ? 0 : highY(Math.max(1, highRows ? 1 : 0)), ground.includes(d.pins.n) === low ? 0 : 2, block);
-        }
-        todo.push([n, { x: x + 2 * dir, y: trackY, dir, block, drain: true }]);
+        const gateThere = mos.some(d => d.x === x && gateSide(d) === dir), step = () => { x += dir * (PITCH + (first && gateThere ? 3 : 0)); first = false; };
+        let first = true;
+        for (const c of downs.filter(c => c.net === n)) { step(); drop(c, x, trackY - 3, block); }
+        for (const d of shunts) if (has(d, n)) { step(); put(d, x, trackY + 3, power.includes(d.pins.p) ? 0 : 2, block); }
+        todo.push([n, { x: x + (wide ? 4 : 2) * dir, y: trackY, dir, block, drain: true }]);
       } else {
         const gate = mos.filter(d => d.pins.g === n).sort((a, b) => a.mirror - b.mirror || a.x - b.x)[0];
-        if (gate) todo.push([n, { x: pinPos(gate).g[0] + 3 * gateSide(gate), y: gate.y, dir: gateSide(gate), block, bridge }]);
+        const count = hanging.filter(c => ends(c).includes(n)).length, below = downs.filter(c => c.net === n).length;
+        const side = below || shunts.some(d => has(d, n));
+        const joined = bridges.some(c => ends(c).includes(n));
+        // Upright parts need more room; feedback around one transistor ends 3 away from its gate.
+        const out = count > 1 || side || (joined && (count || !bridge)) ? 3
+          : ports.includes(n) || joined || mos.filter(d => d.pins.g === n).length > 1 ? 1 : 0;
+        if (gate) { todo.push([n, { x: pinPos(gate).g[0] + out * gateSide(gate), y: gate.y, dir: gateSide(gate), block, bridge }]); continue; }
+        // Nets of blocks and transformers: start from the pin that drives the net, if there is one.
+        const multi = [...stack.filter(isMulti), ...lying].filter(e => has(e, n)).flatMap(d => Object.keys(d.pins).filter(k => d.pins[k] === n).map(k => ({ d, k })));
+        const { d, k } = multi.find(q => outPins(q.d).includes(q.k)) || multi[0] || {};
+        if (!d) continue;
+        const [x, y] = pinPos(d)[k], leaves = pinSide(d, k);
+        if (d.kind === "blk" && SIDE[leaves][1]) { hints.set(n, { x, y: y + SIDE[leaves][1], side: leaves }); continue; }
+        const dir = SIDE[leaves][0] || (outPins(d).includes(k) ? 1 : -1) * (d.mirror ? -1 : 1);
+        const home = lying.includes(d) ? Math.max(0, blockOfNet(d.pins.p)) : sorted.indexOf(blocks.find(d));
+        todo.push([n, { x: x + (side ? 3 : count ? 1 : 0) * dir, y, dir, block: home, bridge: joined }]);
+        if (!ports.includes(n) || count || joined) continue;
+        const onward = multi.some(q => q.d !== d && pinPos(q.d)[q.k][0] > x);
+        if (onward && !side) hints.set(n, { x: x + 2, y, side: "up" });
+        else hints.set(n, { x: x + (side ? 5 + PITCH * (below - 1) : multi.length > 1 || d.kind === "xfmr" ? 2 : 1) * dir, y, side: dir > 0 ? "right" : "left" });
       }
     }
     for (const [n, s] of spots) todo.push([n, s]);
@@ -600,15 +859,20 @@ function place(circuit) {
       const free = { up: s.y + 4, down: s.y - 4 };
       const stand = (d, dir, top) => {          // upright part above or below the node
         put(d, s.x, free[dir], d.pins.p === top ? 0 : 2, s.block);
-        free[dir] += dir === "up" ? 6 : -6;
+        free[dir] += dir === "up" ? PITCH : -PITCH;
       };
+      if (!s.drain) downs.filter(c => c.net === n && !done.has(c.parts[0])).forEach((c, k) => {
+        if (k) s.x += PITCH * s.dir;
+        drop(c, s.x, s.y - 4, s.block);
+        free.down = null;
+      });
       if (!s.drain) for (const d of shunts) if (!done.has(d) && has(d, n)) {
         const far = other(d, n), dir = ground.includes(far) ? "down" : "up";
         put(d, s.x, s.y + (dir === "up" ? 4 : -4), d.pins.p === (dir === "up" ? far : n) ? 0 : 2, s.block);
         free[dir] = null;
       }
       const mine = hanging.filter(c => !done.has(c.parts[0]) && ends(c).includes(n));
-      const signal = c => c.parts.some(d => d.kind !== "res") ? 0 : 1;
+      const signal = c => (c.parts.some(d => d.kind !== "res") ? 0 : 2) + (ends(c).some(m => m !== n && ports.includes(m)) ? 0 : 1);
       mine.sort((a, b) => signal(a) - signal(b));
       let straight = !s.bridge;
       // Find room for an upright bias feed: above, else below, else a little further out.
@@ -617,7 +881,7 @@ function place(circuit) {
           const b = bounds(d);
           if (isMos(d) && !active.has(d.pins.g)) b[0] -= 5;
           if (isMos(d) && ports.includes(d.pins.g) && d.pins.g !== n) b[d.mirror ? 2 : 0] += d.mirror ? 6 : -6;
-          return overlaps(b, dir === "up" ? [x - 1, s.y + 2, x + 2, s.y + 9] : [x - 1, s.y - 9, x + 2, s.y - 2], 1);
+          return overlaps(b, dir === "up" ? [x - 1, s.y + 2, x + 2, s.y + 8] : [x - 1, s.y - 8, x + 2, s.y - 2], 1);
         });
         const x0 = s.x;
         while (Math.abs(s.x - x0) < 8 && !(free.up !== null && room(s.x, "up")) && !(free.down !== null && room(s.x, "down"))) s.x += s.dir;
@@ -627,23 +891,27 @@ function place(circuit) {
         if (c.nets[0] !== n) turnAround(c);
         const last = c.nets[c.nets.length - 1];
         if (straight) {
+          let x = s.x + 3 * s.dir;
+          const busy = n => ports.includes(n) || devs.filter(d => has(d, n)).length > 2;
           c.parts.forEach((d, k) => {
-            put(d, s.x + s.dir * (3 + 6 * k), s.y, (d.pins.p === c.nets[k]) === (s.dir > 0) ? 3 : 1, s.block);
-            const spot = { x: s.x + s.dir * 6 * (k + 1), y: s.y, dir: s.dir, block: s.block };
-            todo.push([c.nets[k + 1], spot]);
-            hints.set(c.nets[k + 1], { x: spot.x, y: s.y, side: "up" });
+            const next = c.nets[k + 1], node = x + 3 * s.dir;
+            put(d, x, s.y, (d.pins.p === c.nets[k]) === (s.dir > 0) ? 3 : 1, s.block);
+            todo.push([next, { x: node, y: s.y, dir: s.dir, block: s.block }]);
+            hints.set(next, { x: node, y: s.y, side: "up" });
+            if (k < c.parts.length - 1) x += s.dir * (busy(next) ? TAPPED : PITCH);
           });
-          const end = s.x + s.dir * 6 * c.parts.length;
-          const more = loose.filter(d => !done.has(d) || shunts.includes(d)).some(d => has(d, last));
-          hints.set(last, { x: end + s.dir * (more ? 2 : 1), y: s.y, side: s.dir > 0 ? "right" : "left" });
-          if (reach[s.block]) reach[s.block][s.dir > 0 ? 1 : 0] = end + 5 * s.dir;
+          const end = x + 3 * s.dir;
+          const more = devs.some(d => has(d, last) && !c.parts.includes(d));
+          hints.set(last, { x: end + s.dir * (more ? 2 : 0), y: s.y, side: s.dir > 0 ? "right" : "left" });
+          if (reach[s.block]) reach[s.block][s.dir > 0 ? 1 : 0] = end + 4 * s.dir;
           straight = false;
           if (s.drain) s.y += 4;
         } else {
-          const dir = free.up !== null && !(s.bridge && free.down !== null) ? "up" : free.down !== null ? "down" : "up";
+          const stub = !ends(c).some(m => m !== n && ports.includes(m));
+          const dir = free.up !== null && !((s.bridge || stub) && free.down !== null) ? "up" : free.down !== null ? "down" : "up";
           free[dir] ??= s.y + (dir === "up" ? 4 : -4);
           c.parts.forEach((d, k) => stand(d, dir, c.nets[dir === "up" ? k + 1 : k]));
-          hints.set(last, { x: s.x, y: free[dir] - (dir === "up" ? 3 : -3), side: dir });
+          hints.set(last, { x: s.x, y: free[dir] - (dir === "up" ? 2 : -2), side: dir });
           free[dir] = null;
         }
       }
@@ -653,13 +921,18 @@ function place(circuit) {
   };
   // Lay out twice: the first pass shows how much room each block's surroundings need.
   const room = i => bridges.filter(c => Math.min(...ends(c).map(blockOfNet)) === i && new Set(ends(c).map(blockOfNet)).size > 1)
-    .map(c => 6 * c.parts.length + 10);
+    .map(c => TAPPED * c.parts.length + 4);
   layout(sorted.map(() => GAP));
   extras();
   const span = sorted.map(b => { const xs = inBlock(b).map(d => d.x); return [Math.min(...xs), Math.max(...xs)]; });
   layout(sorted.map((b, i) => Math.max(GAP, ...room(i), i + 1 < sorted.length
-    ? reach[i][1] - span[i][1] + span[i + 1][0] - reach[i + 1][0] + 6 : 0)));
+    ? reach[i][1] - span[i][1] + span[i + 1][0] - reach[i + 1][0] + PITCH : 0)));
   extras();
+
+  // Parts to the left of an axis of symmetry become mirror images of their partners on the right.
+  const axes = new Set(mos.flatMap(a => mos.filter(b => b.x > a.x && b.y === a.y && b.kind === a.kind && a.mirror !== b.mirror).map(b => a.x + b.x)));
+  const upright = devs.filter(d => !isMos(d) && !isMulti(d) && isVertical(d));
+  for (const d of upright) d.mirror = upright.some(e => e.kind === d.kind && e.y === d.y && e.x > d.x && axes.has(d.x + e.x));
 
   // 6. Separate anything that still overlaps, then add ports.
   const fixed = [];
@@ -696,22 +969,22 @@ function addPort(circuit, net, trackY) {
     const xs = gates.map(g => g.pos[0]);
     y = mean(gates.map(g => g.pos[1]));
     if (sides.size > 1) { side = "up"; x = mean(xs); }   // on the line between the gates
-    else if (sides.has(1)) { side = "right"; x = Math.max(...xs) + 2; }
-    else { side = "left"; x = Math.min(...xs) - 2; }
+    else if (sides.has(1)) { side = "right"; x = Math.max(...xs) + 1; }
+    else { side = "left"; x = Math.min(...xs) - 1; }
   } else {
     const ys = chan.map(p => p.pos[1]), xs = at.map(p => p.pos[0]);
     const lo = Math.min(...ys), hi = Math.max(...ys);
     y = trackY !== undefined && lo <= trackY && trackY <= hi ? trackY : hi;
     // The left output of a differential pair goes left; everything else goes right.
     const twin = c => devs.some(d => d.kind === c.d.kind && isMos(d) && d !== c.d && d.y === c.d.y
-      && d.x > c.d.x && d.x - c.d.x <= 3 * COL && d.pins.d !== net && circuit.ports.includes(d.pins.d));
+      && d.x > c.d.x && d.x - c.d.x <= 3 * (circuit.col || 6) && d.pins.d !== net && circuit.ports.includes(d.pins.d));
     const fets = chan.filter(c => isMos(c.d));
     side = fets.length && fets.every(twin) ? "left" : "right";
-    x = side === "left" ? Math.min(...xs) - 4 : Math.max(...xs) + 4;
+    x = side === "left" ? Math.min(...xs) - 2 : Math.max(...xs) + 2;
   }
   const port = { name: net, kind: "port", side, x, y, pins: { port: net } };
   const near = (d, n) => d.pins && Object.values(d.pins).includes(n);
-  const clash = () => [...devs, ...portDevs].some(e => overlaps(bounds(port), bounds(e), hint && near(e, net) ? 0 : 1));
+  const clash = () => [...devs, ...portDevs].some(e => overlaps(bounds(port), bounds(e), hint && near(e, net) && !isMulti(e) ? 0 : 1));
   for (let i = 0; i < 40 && clash(); i++) { port.x += SIDE[side][0]; port.y += SIDE[side][1]; }
   portDevs.push(port);
 }
@@ -735,9 +1008,17 @@ function route(circuit, tagNets = new Set(circuit.autoTags)) {
       const s = gateSide(d);
       block(d.x, d.y - 1, d.x + 2 * s, d.y + 1);
       block(d.x - s, d.y - 1, d.x - 3 * s, d.y + 1, soft);
+    } else if (d.kind === "blk") {
+      block(d.x - d.hw, d.y - d.hh, d.x + d.hw, d.y + d.hh);
+      block(d.x - d.hw, d.y + d.hh + 1, d.x - d.hw + 2, d.y + d.hh + 1, soft);
+    } else if (d.kind === "xfmr") {
+      const at = xfmrAt(d);
+      block(...at(-1, -1), ...at(1, COILS + 1));
+      if (isVertical(d)) block(d.x + (d.mirror ? -2 : 1), d.y + 2, d.x + (d.mirror ? -1 : 2), d.y + 2, soft);
     } else if (d.kind !== "port") {
       block(d.x - 1, d.y - 1, d.x + 1, d.y + 1);
-      if (isVertical(d)) block(d.x + 2, d.y, d.x + 3, d.y, soft);
+      if (isVertical(d)) block(d.x - 2 * gateSide(d) - (d.mirror ? 1 : 0), d.y, d.x - 2 * gateSide(d) + (d.mirror ? 0 : 1), d.y, soft);
+      else block(d.x - 1, d.y + 2, d.x + 1, d.y + 2, soft);
     } else {
       const [dx, dy] = SIDE[d.side];
       block(d.x + dx, d.y + dy, d.x + (dx ? 3 * dx : 1), d.y + (dy ? 2 * dy : 0));
@@ -747,7 +1028,7 @@ function route(circuit, tagNets = new Set(circuit.autoTags)) {
       const k = key(p.x, p.y);
       if (pinAt.has(k) && pinAt.get(k) !== net) drawing.failed.push(net);
       pinAt.set(k, net);
-      if (d.kind !== "port") lead.set(k, pin !== "g" && isVertical(d));
+      if (d.kind !== "port") lead.set(k, SIDE[pinSide(d, pin)][1] !== 0);
       if (!pins.has(net)) pins.set(net, []);
       pins.get(net).push(p);
     }
@@ -796,34 +1077,58 @@ function route(circuit, tagNets = new Set(circuit.autoTags)) {
     drawing.grounds.push({ x, y, net });
   }
   // The rail runs above everything, so that it cannot touch another part's pin.
-  let railY = Math.max(Math.max(-Infinity, ...power.flatMap(n => (pins.get(n) || []).map(p => p.y))) + 2,
+  let railY = Math.max(Math.max(-Infinity, ...power.flatMap(n => (pins.get(n) || []).map(p => p.y))) + 1,
     Math.max(...all.map(d => bounds(d)[3])) + 1);
   for (const net of power) {
     const list = pins.get(net) || [];
     const onRail = list.filter(p => railY - p.y <= 6 && clearTo(p.x, p.y, railY, net)
       && !blocked.has(key(p.x, p.y + 1)));
+    let y = railY;
+    if (onRail.length === 1) {
+      const { x, y: top } = onRail[0], free = [];
+      for (let i = -1; i < 5; i++) for (let j = 1; j < 3; j++) free.push(key(x + i, top + j));
+      if (free.every(k => !blocked.has(k) && !pinAt.has(k) && !used(k))) y = top + 1;
+    }
     for (const p of list) if (!onRail.includes(p)) {
       const [x, y] = symbol(p, 1);
       drawing.bars.push({ x, y, net });
     }
     if (!onRail.length) continue;
     const xs = onRail.map(p => p.x), x1 = Math.min(...xs) - 1, x2 = Math.max(...xs) + 1;
-    for (const p of onRail) mark(net, [[p.x, p.y], [p.x, railY]]);
-    for (let x = x1; x <= x2; x++) nodes.set(key(x, railY), net);
-    block(x2 + 1, railY, x2 + 4, railY);
-    drawing.rails.push({ x1, x2, y: railY, net });
-    railY += 3;
+    for (const p of onRail) mark(net, [[p.x, p.y], [p.x, y]]);
+    for (let x = x1; x <= x2; x++) nodes.set(key(x, y), net);
+    block(x2 + 1, y, x2 + 4, y);
+    drawing.rails.push({ x1, x2, y: y, net });
+    if (y === railY) railY += 3;
   }
 
   const tag = p => {
     const d = p.dev;
-    let side = p.pin === "g" ? (gateSide(d) > 0 ? "right" : "left") : isVertical(d)
-      ? (!isMos(d) ? (p.y > d.y ? "up" : "down") : gateSide(d) > 0 ? "left" : "right") : p.x > d.x ? "right" : "left";
+    const side = isMos(d) && p.pin !== "g" ? (gateSide(d) > 0 ? "left" : "right") : pinSide(d, p.pin);
     drawing.tags.push({ x: p.x, y: p.y, net: p.net, side, port: circuit.ports.includes(p.net) && (p.pin === "g" || !!circuit.autoTags?.includes(p.net)) });
     nodes.set(key(p.x, p.y), p.net);
     const [dx, dy] = SIDE[side];
     for (let i = 1; i <= 3; i++) soft.add(key(p.x + i * dx, p.y + i * dy));
   };
+  // Cross-coupled pairs get the classic X: the drains meet the opposite gates at 45 degrees.
+  const given = new Map();                      // net -> lists of points already joined
+  for (const a of circuit.devs) for (const b of circuit.devs) {
+    const half = (b.x - a.x) / 2;
+    if (!isMos(a) || a.kind !== b.kind || a.y !== b.y || half < 3 || half % 1 || !a.mirror || b.mirror || !!a.flip !== !!b.flip
+      || a.pins.g !== b.pins.d || b.pins.g !== a.pins.d || a.pins.g === a.pins.d || [a.pins.g, b.pins.g].some(n => tagNets.has(n) || power.includes(n) || ground.includes(n))) continue;
+    const y = pinPos(a).d[1], dir = Math.sign(y - a.y), mid = a.x + half;
+    const lines = [[a, b, 1], [b, a, -1]].map(([from, to, s]) => ({ net: from.pins.d,
+      top: [[from.x, y], [mid - s, y]], low: [[mid + s, a.y], [to.x - 2 * s, a.y]] }));
+    const cells = ([[x1, y1], [x2]]) => Array.from({ length: Math.abs(x2 - x1) + 1 }, (_, i) => [x1 + i * Math.sign(x2 - x1), y1]);
+    const free = (net, [x, y]) => { const k = key(x, y); return pinAt.has(k) ? pinAt.get(k) === net : !blocked.has(k) && !used(k); };
+    if (blocked.has(key(mid, y - dir)) || lines.some(l => [...cells(l.top), ...cells(l.low)].some(c => !free(l.net, c)))) continue;
+    for (const l of lines) {
+      mark(l.net, l.top); mark(l.net, l.low);
+      drawing.segs.push({ net: l.net, a: l.top[1], b: l.low[0] });
+      given.set(l.net, [...(given.get(l.net) || []), [...cells(l.top), ...cells(l.low)]]);
+    }
+    blocked.add(key(mid, y - dir));
+  }
   const signal = [...pins.keys()].filter(n => !power.includes(n) && !ground.includes(n));
   for (const n of signal) if (tagNets.has(n)) pins.get(n).filter(p => p.pin !== "port").forEach(tag);
 
@@ -882,6 +1187,10 @@ function route(circuit, tagNets = new Set(circuit.autoTags)) {
     const left = new Map(pins.get(net).map(p => [key(p.x, p.y), p])), paths = [];
     left.delete(key(start.x, start.y));
     let cost = 0;
+    const absorb = () => {                      // take over ready-made pieces that the tree has reached
+      for (const piece of given.get(net) || []) if (piece.some(([x, y]) => tree.has(key(x, y))))
+        for (const [x, y] of piece) { tree.set(key(x, y), [x, y]); left.delete(key(x, y)); }
+    };
     // First a straight line through the pins stacked above and below this one.
     if (start.pin !== "port" && lead.get(key(start.x, start.y))) {
       for (const dir of [1, -1]) {
@@ -900,7 +1209,9 @@ function route(circuit, tagNets = new Set(circuit.autoTags)) {
         for (let y = start.y; y !== p.y + dir; y += dir) { tree.set(key(start.x, y), [start.x, y]); left.delete(key(start.x, y)); }
       }
     }
-    const spine = tree.size > 1 ? new Set(tree.keys()) : new Set();
+    const column = new Set(tree.keys());
+    absorb();
+    const spine = column.size > 1 ? column : new Set();
     while (left.size) {
       const found = connect(net, tree, left, spine);
       if (!found) { cost += 1e6; break; }
@@ -915,6 +1226,7 @@ function route(circuit, tagNets = new Set(circuit.autoTags)) {
           if (x === x2 && y === y2) break;
         }
       }
+      absorb();
     }
     return { start, left, paths, cost };
   };
@@ -951,14 +1263,16 @@ function route(circuit, tagNets = new Set(circuit.autoTags)) {
 }
 
 const onSeg = (s, x, y) => x >= Math.min(s.a[0], s.b[0]) && x <= Math.max(s.a[0], s.b[0])
-  && y >= Math.min(s.a[1], s.b[1]) && y <= Math.max(s.a[1], s.b[1]);
+  && y >= Math.min(s.a[1], s.b[1]) && y <= Math.max(s.a[1], s.b[1])
+  && (x - s.a[0]) * (s.b[1] - s.a[1]) === (y - s.a[1]) * (s.b[0] - s.a[0]);
 
 function mergeSegs(segs) {                      // join straight pieces that touch end to end
-  const out = [];
+  const slanted = s => s.a[0] !== s.b[0] && s.a[1] !== s.b[1];
+  const out = segs.filter(slanted);
   for (const flat of [true, false]) {
     const lines = new Map();
     for (const s of segs) {
-      if ((s.a[1] === s.b[1]) !== flat) continue;
+      if (slanted(s) || (s.a[1] === s.b[1]) !== flat) continue;
       const id = s.net + "\n" + (flat ? s.a[1] : s.a[0]);
       if (!lines.has(id)) lines.set(id, []);
       lines.get(id).push([s.a[flat ? 0 : 1], s.b[flat ? 0 : 1]].sort((p, q) => p - q));
@@ -1034,9 +1348,9 @@ function verify(circuit, drawing) {
   const errors = [], group = new Map(), netGroup = new Map();
   for (const p of found) {
     const g = sets.find(p.id);
-    if (group.has(g) && group.get(g).net !== p.net) errors.push(`단락: ${p.net}와 ${group.get(g).net} (${p.id})`);
+    if (group.has(g) && group.get(g).net !== p.net) errors.push(`Short: ${p.net} and ${group.get(g).net} (${p.id})`);
     else if (!group.has(g)) group.set(g, p);
-    if (netGroup.has(p.net) && netGroup.get(p.net) !== g) errors.push(`끊김: ${p.net} (${p.id})`);
+    if (netGroup.has(p.net) && netGroup.get(p.net) !== g) errors.push(`Open: ${p.net} (${p.id})`);
     else netGroup.set(p.net, g);
   }
   return [...new Set(errors)];
@@ -1059,9 +1373,29 @@ function texts(circuit, drawing, showValues) {
   const out = [];
   const add = (owner, x, y, align, name, isNet, value) =>
     out.push({ owner, x, y, align, parts: nameParts(name, isNet), value: showValues && value ? value : "" });
+  const plainText = (owner, x, y, align, s, more) => s && out.push({ owner, x, y, align, parts: [s, ""], value: "", ...more });
   for (const d of circuit.devs) {
-    if (isMos(d)) add(d, d.x - 0.5 * gateSide(d), d.y, gateSide(d) < 0 ? "left" : "right", d.name, false, d.value);
-    else if (isVertical(d)) add(d, d.x + (d.kind.endsWith("src") || isCap(d) ? 1.3 : 0.8), d.y, "left", d.name, false, d.value);
+    if (d.kind === "blk") {
+      const m = d.mirror ? -1 : 1;
+      plainText(d, d.x - d.hw, d.y + d.hh + 0.3, "left", d.name, { above: true });
+      plainText(d, d.x - (d.shape === "amp" ? 0.7 * m : 0), d.y, "center", d.title, { small: d.title.length > 4, inside: true });
+      for (const s of Object.values(d.pinAt)) if (SIDE[s.side][0]) plainText(d, d.x + (s.at[0] - 1.4 * SIDE[s.side][0]) * m, d.y + s.at[1],
+        SIDE[s.side][0] * m < 0 ? "left" : "right", s.name, { small: true, inside: true });
+    } else if (d.kind === "xfmr") {
+      const m = d.mirror ? -1 : 1, up = isVertical(d), at = xfmrAt(d), mid = at(0, COILS / 2);
+      const beside = up ? [d.x - 0.9 * m, d.y, m > 0 ? "right" : "left"] : [d.x + 2.4, d.y + COILS / 2, "left"];
+      if (d.coils && up) {
+        add(d, ...beside, d.coils[0], false);
+        add(d, d.x + (COILS + 0.9) * m, d.y, m > 0 ? "left" : "right", d.coils[1], false);
+        if (showValues) plainText(d, mid[0], d.y + 1.3, "center", d.value, { above: true, small: true });
+      } else if (d.coils) {
+        out.push({ owner: d, x: d.x, y: d.y - 1.5 * m, align: "center", parts: nameParts(d.coils[0]), value: "" });
+        out.push({ owner: d, x: d.x, y: d.y + (COILS + 1.5) * m, align: "center", parts: nameParts(d.coils[1]), value: "" });
+        if (showValues) plainText(d, beside[0], beside[1], "left", d.value, { small: true });
+      } else if (up) out.push({ owner: d, x: mid[0], y: d.y + 1.3, align: "center", parts: nameParts(d.name), value: showValues ? d.value : "", above: true });
+      else add(d, ...beside, d.name, false, d.value);
+    } else if (isMos(d)) add(d, d.x - 0.5 * gateSide(d), d.y, gateSide(d) < 0 ? "left" : "right", d.name, false, d.value);
+    else if (isVertical(d)) add(d, d.x + (d.kind.endsWith("src") || isCap(d) ? 1.3 : 0.8) * (d.mirror ? -1 : 1), d.y, d.mirror ? "right" : "left", d.name, false, d.value);
     else out.push({ owner: d, x: d.x, y: d.y + (d.kind.endsWith("src") ? 1.6 : 1.3), align: "center",
       parts: nameParts(d.name), value: showValues ? d.value : "", above: true });
   }
@@ -1078,6 +1412,9 @@ function texts(circuit, drawing, showValues) {
 
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const U = 20;                                   // pixels per half unit
+// Four turns, 2.6 long: points [along, across] in half units.
+const COIL = Array.from({ length: 113 }, (_, i) => i * Math.PI / 16)
+  .map(q => [1.094 - .3125 * q / Math.PI + .21875 * Math.cos(q), -.47 * Math.sin(q)]);
 
 // Symbols follow the proportions of XCircuit's analog library: one line width, with the
 // channel, gate and legs of a transistor ending at the same height. SYMBOLS_PY draws the same shapes.
@@ -1090,6 +1427,17 @@ function symbolPath(d) {                        // in half units, y up, around (
       + line([1.375 * g, h], [1.375 * g, -h]) + line([1.375 * g, 0], [2 * g, 0]),
       fill: line([tip, h * up], [back, h * up + .22], [back, h * up - .22]) + "Z" };
   }
+  if (d.kind === "blk") {
+    const art = blockArt(d);
+    return { stroke: art.lines.map(l => line(...l)).join("") + art.circles.map(([x, y, q]) =>
+      `M${(x - q) * U} ${-y * U}a${q * U} ${q * U} 0 1 0 ${2 * q * U} 0a${q * U} ${q * U} 0 1 0 ${-2 * q * U} 0`).join("") };
+  }
+  if (d.kind === "xfmr") {
+    const at = xfmrAt({ ...d, x: 0, y: 0 });
+    const dot = ([x, y]) => `M${(x - .13) * U} ${-y * U}a${.13 * U} ${.13 * U} 0 1 0 ${.26 * U} 0a${.13 * U} ${.13 * U} 0 1 0 ${-.26 * U} 0`;
+    return { stroke: [[0, 1], [COILS, -1]].map(([x, k]) => line(at(2, x), ...COIL.map(([a, b]) => at(a, x - k * b)), at(-2, x))).join(""),
+      fill: dot(at(1.35, -.45)) + dot(at(d.flip2 ? -1.35 : 1.35, COILS + .45)) };
+  }
   // Parts without polarity look the same whichever way round they are connected.
   const rot = d.rot || 0, [dx, dy] = ROT[d.kind.endsWith("src") ? rot : [0, 3, 0, 3][rot]];
   const at = (a, c = 0) => [a * dx - c * dy, a * dy + c * dx];   // along p, across
@@ -1099,8 +1447,12 @@ function symbolPath(d) {                        // in half units, y up, around (
   if (isCap(d)) return { stroke: wires(.1875) + line(at(.1875, 1), at(.1875, -1)) + line(at(-.1875, 1), at(-.1875, -1))
     + (d.kind === "var" ? line(at(.75, .75), at(-.6, -.6)) : ""),
     fill: d.kind === "var" ? line(at(-.9, -.9), at(-.38, -.68), at(-.68, -.38)) + "Z" : "" };
-  if (d.kind === "ind") return { stroke: line(at(2), ...Array.from({ length: 113 }, (_, i) => i * Math.PI / 16)
-    .map(q => at(1.094 - .3125 * q / Math.PI + .21875 * Math.cos(q), -.47 * Math.sin(q))), at(-2)) };
+  if (d.kind === "ind") return { stroke: line(at(2), ...COIL.map(([a, c]) => at(a, d.mirror ? -c : c)), at(-2)) };
+  if (d.kind === "tl") {                        // a coaxial cylinder
+    const arc = (a, c, sweep) => `A${(dy ? .4375 : .1875) * U} ${(dy ? .1875 : .4375) * U} 0 0 ${sweep} ${at(a, c).map((v, i) => +((i ? -v : v) * U).toFixed(2)).join(" ")}`;
+    return { stroke: wires(1.3125) + line(at(1.125, .4375), at(-1.125, .4375)) + arc(-1.125, -.4375, 0) + arc(-1.125, .4375, 0)
+      + line(at(-1.125, -.4375), at(1.125, -.4375)) + arc(1.125, .4375, 0) };
+  }
   const circle = `M${-U} 0a${U} ${U} 0 1 0 ${2 * U} 0a${U} ${U} 0 1 0 ${-2 * U} 0`;
   if (d.kind === "isrc") return { stroke: wires(1) + circle + line(at(.625), at(0)),
     fill: line(at(-.625), at(.075, .22), at(.075, -.22)) + "Z" };
@@ -1129,7 +1481,7 @@ function toSvg(circuit, drawing, { showValues = false, selected = null, view = n
     const two = (t.above ? -9 : 0) + (t.value ? (t.above ? -15 : -8) : 0);
     const anchor = { left: "start", right: "end", center: "middle" }[t.align];
     const [base, sub] = t.parts;
-    return `<text x="${X(t.x)}" y="${Y(t.y) + 6 + two}" text-anchor="${anchor}"><tspan font-style="${sub ? "italic" : "normal"}">${esc(base)}</tspan>`
+    return `<text x="${X(t.x)}" y="${Y(t.y) + 6 + two}" text-anchor="${anchor}"${t.small ? ' font-size="14"' : ""}><tspan font-style="${sub ? "italic" : "normal"}">${esc(base)}</tspan>`
       + (sub ? `<tspan dy="5" font-size="14">${esc(sub)}</tspan>` : "") + "</text>"
       + (t.value ? `<text x="${X(t.x)}" y="${Y(t.y) + 6 + two + 17}" text-anchor="${anchor}" font-size="14">${esc(t.value)}</text>` : "");
   };
@@ -1160,135 +1512,387 @@ function toSvg(circuit, drawing, { showValues = false, selected = null, view = n
   return s + "</svg>";
 }
 
+// Python classes for the schemdraw file, in schemdraw units (two half units).
 const SYMBOLS_PY = {
-  mos: `class Fet(elm.Element):
-    """MOSFET centered on .at((x, y)), with anchors drain, gate and source."""
+  base: `class Symbol(elm.Element):
+    """Base of all symbols: drawn around its center, which goes to .at((x, y))."""
+    def __init__(self, angle=0, **kwargs):
+        super().__init__(**kwargs)
+        self.elmparams["theta"] = angle
+        self.anchors["center"] = (0, 0)
+
+    def line(self, *points):
+        self.segments.append(Segment(points))
+
+    def circle(self, center, radius, **kwargs):
+        self.segments.append(SegmentCircle(center, radius, **kwargs))
+
+    def arrow(self, tip, back):
+        """Solid arrowhead along a horizontal line."""
+        (x, y), x2 = tip, back[0]
+        self.segments.append(SegmentPoly([(x, y), (x2, y + 0.11), (x2, y - 0.11)], fill="black", lw=0.1))
+
+    def text(self, xy, string, align="center", valign="center", size=14):
+        self.segments.append(SegmentText(xy, string, align=(align, valign), fontsize=size))`,
+  two: `class TwoTerminal(Symbol):
+    """Base of parts that are 2 units long, with anchors start, end and center.
+    The direction (right, left, up or down) points from start to end."""
+    def __init__(self, direction="down", **kwargs):
+        super().__init__({"right": 0, "up": 90, "left": 180, "down": 270}[direction], **kwargs)
+        self.anchors.update(start=(-1, 0), end=(1, 0))
+
+    def leads(self, half):
+        """Lines from both ends to a body that reaches from -half to +half."""
+        self.line((-1, 0), (-half, 0))
+        self.line((half, 0), (1, 0))`,
+  mos: `class Fet(Symbol):
+    """MOSFET with anchors drain, gate and source."""
     def __init__(self, kind="n", gate="left", source="down", **kwargs):
         super().__init__(**kwargs)
         g = -1 if gate == "left" else 1
         s = -1 if source == "down" else 1
-        channel, bar, h = 0.5 * g, 0.6875 * g, 0.4375     # channel, gate, half height
-        for path in ([(0, 1), (0, h), (channel, h), (channel, -h), (0, -h), (0, -1)],
-                     [(bar, h), (bar, -h)], [(bar, 0), (g, 0)]):
-            self.segments.append(Segment(path))
-        # Arrow on the source leg: out of an NMOS, into a PMOS
-        tip, back = (0, 0.35 * g) if kind == "n" else (channel, 0.15 * g)
-        self.segments.append(SegmentPoly([(tip, s * h), (back, s * h + 0.11), (back, s * h - 0.11)],
-                                         fill="black", lw=0.1))
-        self.anchors.update(drain=(0, -s), gate=(g, 0), source=(0, s))
-        self.elmparams["theta"] = 0`,
-  res: `class Resistor(elm.Element2Term):
-    def __init__(self, **kwargs):
+        channel = 0.5 * g                  # distance from the drain and source line
+        bar = 0.6875 * g                   # the gate; the gap to the channel is the oxide
+        h = 0.4375                         # half height of channel and gate
+        self.line((0, 1), (0, h), (channel, h), (channel, -h), (0, -h), (0, -1))
+        self.line((bar, h), (bar, -h))
+        self.line((bar, 0), (g, 0))
+        if kind == "n":                    # the arrow points out of an NMOS ...
+            self.arrow((0, s * h), (0.35 * g, s * h))
+        else:                              # ... and into a PMOS
+            self.arrow((channel, s * h), (0.15 * g, s * h))
+        self.anchors.update(drain=(0, -s), gate=(g, 0), source=(0, s))`,
+  res: `class Resistor(TwoTerminal):
+    def __init__(self, direction="down", **kwargs):
+        super().__init__(direction, **kwargs)
+        teeth = [(-0.46875 + 0.1875 * i, 0.21875 * (-1) ** i) for i in range(6)]
+        self.line((-1, 0), (-0.5625, 0), *teeth, (0.5625, 0), (1, 0))`,
+  cap: `class Capacitor(TwoTerminal):
+    def __init__(self, direction="down", variable=False, **kwargs):
+        super().__init__(direction, **kwargs)
+        gap, plate = 0.094, 0.5            # half the spacing and half the width of the plates
+        self.leads(gap)
+        self.line((-gap, plate), (-gap, -plate))
+        self.line((gap, plate), (gap, -plate))
+        if variable:                       # diagonal arrow of a varactor
+            self.line((-0.375, -0.375), (0.3, 0.3))
+            self.segments.append(SegmentPoly([(0.45, 0.45), (0.19, 0.34), (0.34, 0.19)], fill="black", lw=0.1))`,
+  coil: `def coil():
+    """Points of a coil with four turns along the x axis."""
+    turns = [i * math.pi / 16 for i in range(113)]
+    return [(-0.547 + 0.15625 * q / math.pi - 0.109 * math.cos(q), 0.235 * math.sin(q)) for q in turns]`,
+  ind: `class Inductor(TwoTerminal):
+    """mirror: turn the loops to the other side."""
+    def __init__(self, direction="down", mirror=False, **kwargs):
+        super().__init__(direction, **kwargs)
+        self.line((-1, 0), *[(x, -y if mirror else y) for x, y in coil()], (1, 0))`,
+  xfmr: `class Transformer(Symbol):
+    """Two windings with a dot at the first end of each. Anchors p1 and n1, p2 and n2.
+    first: direction of p1. second: direction of p2. side: where the second winding is."""
+    def __init__(self, first="up", second="up", side="right", **kwargs):
         super().__init__(**kwargs)
-        teeth = [(0.09375 + 0.1875 * i, 0.21875 * (-1) ** i) for i in range(6)]
-        self.segments.append(Segment([(0, 0), *teeth, (1.125, 0)]))`,
-  cap: `class Capacitor(elm.Element2Term):
-    def __init__(self, variable=False, **kwargs):
-        super().__init__(**kwargs)
-        gap, plate = 0.1875, 0.5                          # spacing and half width of the plates
-        self.segments.append(Segment([(0, 0), (math.nan, math.nan), (gap, 0)]))
-        for x in (0, gap):
-            self.segments.append(Segment([(x, plate), (x, -plate)]))
-        if variable:
-            m = gap / 2
-            self.segments.append(Segment([(m - 0.375, -0.375), (m + 0.3, 0.3)]))
-            self.segments.append(SegmentPoly([(m + 0.45, 0.45), (m + 0.19, 0.34), (m + 0.34, 0.19)],
-                                             fill="black", lw=0.1))`,
-  ind: `class Inductor(elm.Element2Term):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        coil = [i * math.pi / 16 for i in range(113)]     # four turns
-        self.segments.append(Segment([(0.109375 + 0.15625 * q / math.pi - 0.109375 * math.cos(q),
-                                       0.235 * math.sin(q)) for q in coil]))`,
-  src: `class Source(elm.Element2Term):
+        ways = {"right": (1, 0), "left": (-1, 0), "up": (0, 1), "down": (0, -1)}
+        (ax, ay), (cx, cy) = ways[first], ways[side]
+        at = lambda a, c: (a * ax + c * cx, a * ay + c * cy)     # along and across the windings
+        b = 1 if second == first else -1
+        width = ${COILS / 2}                        # distance between the windings
+        self.line(at(-1, 0), *[at(x, y) for x, y in coil()], at(1, 0))
+        self.line(at(-1, width), *[at(x, width - y) for x, y in coil()], at(1, width))
+        self.circle(at(0.675, -0.225), 0.065, fill="black")
+        self.circle(at(0.675 * b, width + 0.225), 0.065, fill="black")
+        self.anchors.update(p1=at(1, 0), n1=at(-1, 0), p2=at(b, width), n2=at(-b, width))`,
+  tl: `class TransmissionLine(TwoTerminal):
+    def __init__(self, direction="down", **kwargs):
+        super().__init__(direction, **kwargs)
+        half, h, w = 0.5625, 0.21875, 0.094        # half length, half height, half width of the round ends
+        angles = [math.pi * i / 16 for i in range(33)]
+        self.leads(half + w)
+        self.line(*[(half + w * math.sin(a), h * math.cos(a)) for a in angles[:17]],
+                  *[(-half - w * math.sin(a), -h * math.cos(a)) for a in angles[:17]], (half, h))
+        self.line(*[(half - w * math.sin(a), h * math.cos(a)) for a in angles[:17]])`,
+  src: `class Source(TwoTerminal):
     """kind "i": the arrow points to the end. kind "v": + is at the start."""
-    def __init__(self, kind="v", **kwargs):
-        super().__init__(**kwargs)
-        self.segments.append(Segment([(0, 0), (math.nan, math.nan), (1, 0)]))
-        self.segments.append(SegmentCircle((0.5, 0), 0.5))
+    def __init__(self, direction="down", kind="v", **kwargs):
+        super().__init__(direction, **kwargs)
+        self.leads(0.5)
+        self.circle((0, 0), 0.5)
         if kind == "i":
-            self.segments.append(Segment([(0.1875, 0), (0.5, 0)]))
-            self.segments.append(SegmentPoly([(0.8125, 0), (0.4625, 0.11), (0.4625, -0.11)], fill="black", lw=0.1))
+            self.line((-0.3125, 0), (0, 0))
+            self.arrow((0.3125, 0), (-0.0375, 0))
         else:
-            self.segments.append(SegmentText((0.25, 0), "+", align=("center", "center")))
-            self.segments.append(SegmentText((0.75, 0), "\u2212", align=("center", "center")))`,
-  ground: `class Ground(elm.Element):
+            self.text((-0.25, 0), "+")
+            self.text((0.25, 0), "\u2212")`,
+  blk: `class Block(Symbol):
+    """Subcircuit. shape: box, amp, inv, buf, mixer or osc. size: half width and half height.
+    pins: name -> (side, offset from the center, text inside). Each pin has the anchor pin_<name>."""
+    def __init__(self, shape, size, pins, title="", mirror=False, **kwargs):
+        super().__init__(**kwargs)
+        w, h = size
+        tip = w - 0.3 if shape == "inv" else w
+        m = -1 if mirror else 1            # a mirrored amplifier points to the left
+        if shape == "box":
+            self.line((-w, -h), (-w, h), (w, h), (w, -h), (-w, -h))
+        elif shape in ("mixer", "osc"):
+            self.circle((0, 0), w)
+        else:
+            self.line((-w * m, -h), (-w * m, h), (tip * m, 0), (-w * m, -h))
+        if shape == "inv":
+            self.circle(((w - 0.15) * m, 0), 0.15)
+        elif shape == "mixer":
+            c = w * math.sqrt(0.5)
+            self.line((-c, -c), (c, c))
+            self.line((-c, c), (c, -c))
+        elif shape == "osc":
+            self.line(*[((i / 16 - 1) * w * 0.55, math.sin(i / 16 * math.pi) * w * 0.35) for i in range(33)])
+        for name, (side, offset, text) in pins.items():
+            flat, s = side in ("left", "right"), -1 if side in ("left", "down") else 1
+            reach = w if flat else h
+            if shape in ("mixer", "osc"):
+                reach = math.sqrt(w * w - offset * offset)
+            elif shape != "box" and flat and s == m and offset:
+                reach = tip - (tip + w) * abs(offset) / h
+            elif shape != "box" and not flat:
+                reach = max(0, h * (tip - offset * m) / (tip + w))
+            end, edge = s * ((w if flat else h) + 0.5), s * reach
+            points = [(end, offset), (edge, offset)] if flat else [(offset, end), (offset, edge)]
+            self.line(*points)
+            self.anchors["pin_" + name] = points[0]
+            if text:
+                self.text((s * (w - 0.2), offset), text, "left" if s < 0 else "right", size=10)
+        self.text((-0.35 * m if shape == "amp" else 0, 0), title, size=14 if len(title) < 5 else 10)`,
+  ground: `class Ground(Symbol):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         for half, y in ((0.5, 0), (0.28, -0.22), (0.0625, -0.44)):
-            self.segments.append(Segment([(-half, y), (half, y)]))
-        self.elmparams["theta"] = 0`,
+            self.line((-half, y), (half, y))`,
+  port: `class Port(Symbol):
+    """Open terminal. side: where its name goes (left, right, up or down)."""
+    def __init__(self, name, side="left", **kwargs):
+        super().__init__(**kwargs)
+        self.circle((0, 0), 0.075, fill="white", zorder=4)
+        x, y, align = {"left": (-0.25, 0, "right"), "right": (0.25, 0, "left"),
+                       "up": (0, 0.4, "center"), "down": (0, -0.4, "center")}[side]
+        self.text((x, y), name, align)`,
+  wire: `class Wire(Symbol):
+    """Line through the given points. An anchor such as M1.drain is a point with .x and .y."""
+    def __init__(self, *points):
+        super().__init__()
+        self.line(*[(p[0], p[1]) for p in points])
+        self.at((0, 0))`,
+  text: `class Text(Symbol):
+    def __init__(self, string, align="center", valign="center", size=14):
+        super().__init__()
+        self.text((0, 0), string, align, valign, size)`,
+  label: `def label(part, string, dx, dy, align="left", valign="center", size=14):
+    """Write next to a part, dx and dy away from its center. The text moves with the part."""
+    Text(string, align, valign, size).at((part.center.x + dx, part.center.y + dy))`,
 };
+
+// What a part does, as a comment for the reader of the code.
+function role(d, circuit) {
+  const { devs, power, ground } = circuit, rail = n => power.includes(n) || ground.includes(n);
+  const mos = devs.filter(e => isMos(e) && e !== d);
+  const has = (e, n) => Object.values(e.pins).includes(n);
+  if (isMos(d)) {
+    const { d: dr, g, s } = d.pins;
+    if (mos.some(e => e.pins.g === dr && e.pins.d === g && e.kind === d.kind)) return "cross-coupled pair";
+    if (g === dr) return "diode-connected";
+    if (!rail(s) && mos.some(e => e.kind === d.kind && e.pins.s === s && e.pins.g !== g)) return "source-coupled pair";
+    if (mos.some(e => e.kind === d.kind && e.pins.g === g && e.pins.d === g && e.pins.s === s)) return "current mirror output";
+    if (rail(s) && mos.filter(e => e.kind === d.kind && e.pins.s === dr).length > 1) return "tail current source";
+    if (!rail(s) && mos.some(e => e.kind === d.kind && e.pins.d === s)) return "cascode";
+    return "";
+  }
+  if (isMulti(d)) return d.kind === "xfmr" ? "transformer" : SHAPES[d.shape].toLowerCase();
+  const nets = Object.values(d.pins), drain = nets.some(n => mos.some(e => e.pins.d === n));
+  if (nets.some(n => power.includes(n))) return drain ? "load" : "";
+  if (nets.some(n => ground.includes(n))) return mos.some(e => nets.includes(e.pins.s) && !rail(e.pins.s)) ? "source degeneration" : "to ground";
+  return nets.some(n => devs.filter(e => has(e, n)).length > 1) && nets.some(n => circuit.ports.includes(n)) ? "to a port" : "";
+}
 
 function toSchemdraw(circuit, drawing, { showValues = false, file = "schematic" } = {}) {
   const n = v => String(+(v / 2).toFixed(3)), pt = p => `(${n(p[0])}, ${n(p[1])})`;
   const py = s => JSON.stringify(s).replace(/[\u007f-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+  const ascii = s => String(s).replace(/\u03a9/g, " ohm").replace(/\u03bb/g, " lambda").replace(/[^\x20-\x7e]/g, "?");
   const math = s => s.replace(/[\\{}$%#&_^]/g, "");
   const name = ([base, sub]) => sub ? `$${math(base)}_{\\mathrm{${math(sub)}}}$` : base.replace(/\$/g, "\\$");
-  const label = t => t.value ? name(t.parts) + "\n" + t.value.replace(/\$/g, "\\$") : name(t.parts);
-  const kinds = new Set(circuit.devs.map(d => isMos(d) ? "mos" : isCap(d) ? "cap" : d.kind.endsWith("src") ? "src" : d.kind));
-  if (drawing.grounds.length) kinds.add("ground");
-  const out = [`"""Schematic generated from a netlist. Needs: pip install schemdraw matplotlib"""`,
-    "import math", "", "import schemdraw", "import schemdraw.elements as elm", "from schemdraw.segments import Segment, SegmentCircle, SegmentPoly, SegmentText", "",
-    "schemdraw.config(fontsize=14, lw=1.1, font=\"STIXGeneral\", mathfont=\"stix\")", "", "",
-    "# Symbols in the proportions of XCircuit's analog library. Change the numbers to restyle them.", "",
-    ...Object.entries(SYMBOLS_PY).flatMap(([kind, code]) => kinds.has(kind) ? [...code.split("\n"), "", ""] : []),
-    "def wire(*points):", "    for a, b in zip(points, points[1:]):", "        elm.Line().at(a).to(b)", "", "",
-    `class Text(elm.Element):`, `    def __init__(self, label, align="left", valign="center", **kwargs):`,
-    "        super().__init__(**kwargs)", "        self.segments.append(SegmentText((0, 0), label, align=(align, valign)))",
-    `        self.elmparams["theta"] = 0`, "", "",
-    "with schemdraw.Drawing(show=False) as d:"];
-  const w = s => out.push("    " + s);
-  const all = texts(circuit, drawing, showValues);
-  const textLine = t => w(`Text(${py(label(t))}, ${py(t.align)}${t.above ? ', "bottom"' : ""}).at(${pt([t.x, t.y])})`);
-  w("# Devices");
-  const KIND = { res: "Resistor()", cap: "Capacitor()", var: "Capacitor(variable=True)", ind: "Inductor()", isrc: 'Source("i")', vsrc: 'Source("v")' };
-  const ids = new Set(("d elm math schemdraw Fet Resistor Capacitor Inductor Source Ground Segment SegmentCircle SegmentPoly SegmentText wire Text False None True and as assert async await break "
-    + "class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise "
-    + "return try while with yield").split(" "));
-  const anchorAt = new Map(), PIN = { d: "drain", g: "gate", s: "source" };
-  for (const d of circuit.devs) {
-    const p = pinPos(d);
-    let id = d.name.replace(/\W/g, "_").replace(/^(?=\d)/, "_");
-    while (ids.has(id)) id += "_";
-    ids.add(id);
+  const wording = t => t.value ? name(t.parts) + "\n" + t.value.replace(/\$/g, "\\$") : name(t.parts);
+  const all = texts(circuit, drawing, showValues), body = [], uses = new Set(["base", "text", "label"]);
+  const w = (s = "") => body.push(s && "    " + s);
+  const section = s => { if (body.length) w(); w(`# ---- ${s} ----`); };
+  const use = (...k) => k.forEach(q => uses.add(q));
+
+  // Names of variables: the names in the netlist, unless Python or this file needs them.
+  const taken = new Set(("d elm math schemdraw and as assert async await break class continue def del elif else except "
+    + "finally for from global if import in is lambda nonlocal not or pass raise return try while with yield None True False "
+    + "Segment SegmentCircle SegmentPoly SegmentText Symbol TwoTerminal Fet Resistor Capacitor Inductor Transformer "
+    + "TransmissionLine Source Block Ground Port Wire Text coil label").split(" "));
+  const word = s => s.replace(/\W/g, "_").replace(/^(?=\d)/, "_") || "_";
+  const fresh = (s, other) => {
+    let id = word(s);
+    if (other && taken.has(id)) id = other + id;
+    while (taken.has(id)) id += "_";
+    taken.add(id);
+    return id;
+  };
+
+  // Points are written in terms of the pins of the same net, so that wires follow the parts.
+  const spots = [];                             // { net, x, y, code }
+  const spot = (net, [x, y], code) => spots.push({ net, x, y, code });
+  const levels = new Map();                     // y of a supply rail -> its variable
+  const point = (net, [x, y], first = []) => {
+    const list = [...first, ...spots.filter(s => s.net === net)], exact = list.find(s => s.x === x && s.y === y);
+    if (exact) return exact.code;
+    const px = list.find(s => s.x === x), q = list.find(s => s.y === y);
+    return `(${px ? px.code + ".x" : n(x)}, ${levels.get(y) || (q ? q.code + ".y" : n(y))})`;
+  };
+  const beside = (net, [x, y]) => {             // next to the nearest pin that is straight across
+    const s = spots.filter(s => s.net === net && (s.x === x) !== (s.y === y) || (s.net === net && s.x === x && s.y === y))
+      .sort((a, b) => Math.abs(a.x - x) + Math.abs(a.y - y) - Math.abs(b.x - x) - Math.abs(b.y - y))[0];
+    if (!s || Math.abs(s.x - x) + Math.abs(s.y - y) > 6) return pt([x, y]);
+    const off = (a, b) => a === b ? "" : a > b ? ` + ${n(a - b)}` : ` - ${n(b - a)}`;
+    return s.x === x && s.y === y ? s.code : `(${s.code}.x${off(x, s.x)}, ${s.code}.y${off(y, s.y)})`;
+  };
+
+  const side = { left: "left", right: "right", up: "up", down: "down" };
+  section("Parts");
+  w("# Change .at((x, y)) to move a part; its label and the ends of its wires follow.");
+  for (const d of [...circuit.devs].sort((a, b) => b.y - a.y || a.x - b.x)) {
+    const p = pinPos(d), id = fresh(d.name);
+    const note = [role(d, circuit), d.kind === "blk" ? "subcircuit " + d.model : d.model, d.value].filter(Boolean).map(ascii).join(", ");
+    let code, pinName;
     if (isMos(d)) {
-      w(`${id} = Fet("${d.kind[0]}", gate=${gateSide(d) < 0 ? '"left"' : '"right"'}, `
-        + `source=${p.s[1] < p.d[1] ? '"down"' : '"up"'}).at(${pt([d.x, d.y])})`);
-      for (const [pin, q] of Object.entries(p)) anchorAt.set(key(...q), `${id}.${PIN[pin]}`);
+      use("mos");
+      code = `Fet("${d.kind[0]}", gate="${gateSide(d) < 0 ? "left" : "right"}", source="${p.s[1] < p.d[1] ? "down" : "up"}")`;
+      pinName = { d: "drain", g: "gate", s: "source" };
+    } else if (d.kind === "xfmr") {
+      use("coil", "xfmr");
+      const end = (a, b) => p[a][1] > p[b][1] ? "up" : p[a][1] < p[b][1] ? "down" : p[a][0] > p[b][0] ? "right" : "left";
+      code = `Transformer(first="${end("p", "n")}", second="${end("p2", "n2")}", side="${isVertical(d) ? d.mirror ? "left" : "right" : d.mirror ? "down" : "up"}")`;
+      pinName = { p: "p1", n: "n1", p2: "p2", n2: "n2" };
+    } else if (d.kind === "blk") {
+      use("blk");
+      const pins = new Map(), m = d.mirror ? -1 : 1;
+      pinName = {};
+      for (const [k, s] of Object.entries(d.pinAt)) {
+        let key = s.full.replace(/\W/g, "_");
+        while (pins.has(key)) key += "_";
+        pinName[k] = "pin_" + key;
+        pins.set(key, `(${py(pinSide(d, k))}, ${n(SIDE[s.side][0] ? s.at[1] : s.at[0] * m)}, ${py(s.name)})`);
+      }
+      code = `Block("${d.shape}", size=(${n(d.hw)}, ${n(d.hh)}), title=${py(d.title)},${m < 0 && d.shape !== "box" ? " mirror=True," : ""} pins={\n`
+        + [...pins].map(([k, v]) => `        ${py(k)}: ${v},\n`).join("") + "    })";
+    } else {
+      const polar = d.kind.endsWith("src"), back = !polar && (p.p[0] > p.n[0] || p.p[1] < p.n[1]);
+      const [a, b] = back ? [p.n, p.p] : [p.p, p.n];
+      const way = a[0] < b[0] ? "right" : a[0] > b[0] ? "left" : a[1] < b[1] ? "up" : "down";
+      use("two", polar ? "src" : isCap(d) ? "cap" : d.kind, ...(d.kind === "ind" ? ["coil"] : []));
+      code = { res: "Resistor", cap: "Capacitor", var: "Capacitor", ind: "Inductor", tl: "TransmissionLine", isrc: "Source", vsrc: "Source" }[d.kind]
+        + `("${way}"${d.kind === "ind" && d.mirror ? ", mirror=True" : ""}${d.kind === "var" ? ", variable=True" : polar ? `, kind="${d.kind[0]}"` : ""})`;
+      pinName = back ? { p: "end", n: "start" } : { p: "start", n: "end" };
     }
-    else {
-      const q = [p.p, p.n];
-      if (!d.kind.endsWith("src") && (p.p[0] > p.n[0] || p.p[1] < p.n[1])) q.reverse();   // as in symbolPath
-      w(`${id} = ${KIND[d.kind]}.endpoints(${q.map(pt).join(", ")})`);
+    w(`${id} = ${code}.at(${pt([d.x, d.y])})${note ? "  # " + note : ""}`);
+    for (const t of all) if (t.owner === d && !t.inside) w(`label(${id}, ${py(wording(t))}, ${n(t.x - d.x)}, ${n(t.y - d.y)}`
+      + `${t.align === "left" && !t.above ? "" : `, ${py(t.align)}`}${t.above ? ', "bottom"' : ""}${t.small ? ", size=10" : ""})`);
+    for (const [k, q] of Object.entries(p)) spot(d.pins[k], q, `${id}.${pinName[k]}`);
+  }
+
+  const terminals = [...circuit.portDevs.map(q => ({ x: q.x, y: q.y, net: q.name, side: q.side })), ...drawing.tags.filter(q => q.port)];
+  if (terminals.length) { section("Ports"); use("port"); }
+  const later = [];
+  for (const q of terminals) {
+    const id = fresh(q.net, "port_");
+    w(`${id} = Port(${py(name(nameParts(q.net, true)))}, "${side[q.side]}").at(${beside(q.net, [q.x, q.y])})`);
+    later.push(() => spot(q.net, [q.x, q.y], id + ".center"));
+  }
+  later.forEach(f => f());
+
+  if (drawing.rails.length + drawing.bars.length + drawing.grounds.length) { section("Supplies"); }
+  for (const q of drawing.rails) {
+    const id = fresh(q.net + "_y");
+    use("wire");
+    w(`${id} = ${n(q.y)}  # height of the ${ascii(q.net)} rail`);
+    levels.set(q.y, id);
+    w(`Wire((${n(q.x1)}, ${id}), (${n(q.x2)}, ${id}))`);
+    const t = all.find(t => !t.owner && t.y === q.y && t.x > q.x2);
+    if (t) w(`Text(${py(wording(t))}, "left").at((${n(t.x)}, ${id}))`);
+  }
+  for (const b of drawing.bars) {
+    use("wire");
+    w(`Wire(${pt([b.x - 1, b.y])}, ${pt([b.x + 1, b.y])})  # ${ascii(b.net)}`);
+    w(`Text(${py(name(nameParts(b.net, true)))}).at(${pt([b.x, b.y + 0.9])})`);
+  }
+  drawing.grounds.forEach((g, i) => {
+    use("ground");
+    const id = fresh("gnd" + (i + 1));
+    w(`${id} = Ground().at(${beside(g.net, [g.x, g.y])})`);
+    spot(g.net, [g.x, g.y], id + ".center");
+  });
+  const rest = all.filter(t => !t.owner && !drawing.rails.some(q => t.y === q.y && t.x > q.x2) && !drawing.bars.some(b => b.x === t.x && t.y > b.y && t.y < b.y + 1)
+    && !drawing.tags.some(q => q.port && Math.abs(q.x - t.x) + Math.abs(q.y - t.y) < 1));
+  for (const t of rest) w(`Text(${py(wording(t))}, ${py(t.align)}).at(${pt([t.x, t.y])})`);
+
+  const nets = [...new Set(drawing.segs.map(s => s.net))];
+  if (nets.length) { section("Wires, net by net"); use("wire"); }
+  for (const net of nets) {
+    const pins = spots.filter(s => s.net === net);
+    w(`# ${ascii(net)}: ${pins.filter(s => !s.code.endsWith(".center")).map(s => s.code).join(", ")}`);
+    const dots = drawing.dots.filter(q => q.net === net);
+    for (const line of polylines(drawing.segs.filter(s => s.net === net), [...pins, ...dots]))
+      w(`Wire(${line.map(q => point(net, q)).join(", ")})`);
+    for (const q of dots) w(`elm.Dot().at(${point(net, [q.x, q.y])})`);
+  }
+
+  const head = [`"""${ascii(file)}: schematic drawn by SchemGen.`, "",
+    "Run:   pip install schemdraw matplotlib, then run this file. It saves PDF, SVG and PNG.",
+    "Edit:  every part is a variable with named pins, such as M1.drain or L1.start.",
+    "       Move a part by changing its .at((x, y)). One unit is half the length of a part.",
+    "       Change the classes below to restyle all symbols of a kind.", `"""`,
+    "import math", "", "import schemdraw", "import schemdraw.elements as elm",
+    "from schemdraw.segments import Segment, SegmentCircle, SegmentPoly, SegmentText", "",
+    "schemdraw.config(fontsize=14, lw=1.1, font=\"STIXGeneral\", mathfont=\"stix\")", "", "",
+    "# ======== Symbols ========", ""];
+  for (const [k, code] of Object.entries(SYMBOLS_PY)) if (uses.has(k)) head.push(...code.split("\n"), "", "");
+  return [...head, "# ======== Schematic ========", "with schemdraw.Drawing(show=False) as d:", ...body, "",
+    ...["pdf", "svg"].map(ext => `d.save(${py(file + "." + ext)})`), `d.save(${py(file + ".png")}, dpi=300)`].join("\n") + "\n";
+}
+
+// Join the pieces of one net into long lines that stop at pins and turn at corners.
+function polylines(segs, stops) {
+  const at = ([x, y]) => x + "," + y, stop = new Set(stops.map(s => at([s.x, s.y]))), links = new Map(), edges = [];
+  for (const s of segs) {
+    const inner = [...stops.map(q => [q.x, q.y]), ...segs.flatMap(q => [q.a, q.b])].filter(q => onSeg(s, ...q));
+    const far = q => Math.abs(q[0] - s.a[0]) + Math.abs(q[1] - s.a[1]);
+    const line = [s.a, ...inner, s.b].sort((a, b) => far(a) - far(b)).filter((q, i, l) => !i || at(q) !== at(l[i - 1]));
+    for (let i = 1; i < line.length; i++) {
+      const e = { a: line[i - 1], b: line[i], used: false };
+      edges.push(e);
+      for (const q of [e.a, e.b]) links.set(at(q), [...(links.get(at(q)) || []), e]);
     }
-    all.filter(t => t.owner === d).forEach(textLine);
   }
-  const shown = new Set();
-  for (const net of [...new Set(drawing.segs.map(s => s.net))]) {
-    if (!shown.size) { out.push(""); w("# Wires"); }
-    shown.add(net);
-    w("# net " + net.replace(/[^\x20-\x7e]/g, "?"));
-    for (const s of drawing.segs.filter(q => q.net === net)) w(`wire(${[s.a, s.b].map(q => anchorAt.get(key(...q)) || pt(q)).join(", ")})`);
-    for (const q of drawing.dots.filter(q => q.net === net)) w(`elm.Dot().at(${pt([q.x, q.y])})`);
-  }
-  out.push("");
-  w("# Supplies and ports");
-  for (const r of drawing.rails) w(`wire(${pt([r.x1, r.y])}, ${pt([r.x2, r.y])})`);
-  for (const b of drawing.bars) w(`wire(${pt([b.x - 1, b.y])}, ${pt([b.x + 1, b.y])})`);
-  for (const g of drawing.grounds) w(`Ground().at(${pt([g.x, g.y])})`);
-  for (const p of [...circuit.portDevs, ...drawing.tags.filter(q => q.port)]) w(`elm.Dot(open=True).at(${pt([p.x, p.y])})`);
-  all.filter(t => !circuit.devs.includes(t.owner)).forEach(textLine);
-  out.push("");
-  for (const ext of ["pdf", "svg"]) w(`d.save(${py(file + "." + ext)})`);
-  w(`d.save(${py(file + ".png")}, dpi=300)`);
-  return out.join("\n") + "\n";
+  const dir = (a, b) => [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])].join();
+  const walk = (from, edge) => {
+    const line = [from];
+    for (let here = from, e = edge; e;) {
+      e.used = true;
+      const next = at(e.a) === at(here) ? e.b : e.a, d = dir(here, next), open = links.get(at(next)).filter(q => !q.used);
+      const ahead = open.find(q => dir(next, at(q.a) === at(next) ? q.b : q.a) === d);
+      const on = ahead || (!stop.has(at(next)) && links.get(at(next)).length === 2 ? open[0] : null);
+      if (on !== ahead || !on) line.push(next);
+      here = next; e = on;
+    }
+    return line;
+  };
+  const out = [], ends = [...links.keys()].sort((a, b) => links.get(a).length - links.get(b).length || stop.has(b) - stop.has(a));
+  for (const k of ends) for (const e of links.get(k)) if (!e.used && (stop.has(k) || links.get(k).length !== 2)) out.push(walk(k.split(",").map(Number), e));
+  for (const e of edges) if (!e.used) out.push(walk(e.a, e));
+  return out;
 }
 
 function toCircuitikz(circuit, drawing, { showValues = false } = {}) {
   const n = v => String(+(v / 2).toFixed(3)), pt = (x, y) => `(${n(x)},${n(y)})`;
   const tex = s => s.replace(/[\\{}$%#&_^~]/g, c => ({ "\\": "\\textbackslash{}", "^": "\\^{}", "~": "\\~{}" }[c] || "\\" + c))
-    .replace(/[^\x20-\x7e]/g, "?");
+    .replace(/\u03a9/g, "$\\Omega$").replace(/\u03bb/g, "$\\lambda$").replace(/\u2212/g, "$-$").replace(/[^\x20-\x7e]/g, "?");
   const name = ([base, sub]) => sub ? `$${base}_{\\mathrm{${tex(sub)}}}$` : tex(base);
   const out = ["% Schematic generated from a netlist. Compile with pdflatex, or copy the",
     "% circuitikz environment into a paper that loads the circuitikz package.",
@@ -1300,11 +1904,11 @@ function toCircuitikz(circuit, drawing, { showValues = false } = {}) {
   const all = texts(circuit, drawing, showValues);
   const label = t => {
     const align = { left: "right", right: "left", center: t.above ? "above" : "" }[t.align];
-    const body = name(t.parts) + (t.value ? `\\\\[-2pt]{\\footnotesize ${tex(t.value)}}` : "");
+    const body = (t.small ? "\\footnotesize " : "") + name(t.parts) + (t.value ? `\\\\[-2pt]{\\footnotesize ${tex(t.value)}}` : "");
     const opts = [align && align + (t.above ? "=0pt" : ""), "inner sep=0pt", t.value && "align=" + t.align].filter(Boolean);
     w(`\\node[${opts.join(", ")}] at ${pt(t.x, t.above ? t.y - 0.3 : t.y)} {${body}};`);
   };
-  const KIND = { res: "R", cap: "C", var: "vC", ind: "L", isrc: "isource", vsrc: "vsource" };
+  const KIND = { res: "R", cap: "C", var: "vC", ind: "L", isrc: "isource", vsrc: "vsource", tl: "TL" };
   w("% Devices");
   circuit.devs.forEach((d, i) => {
     const p = pinPos(d);
@@ -1312,6 +1916,15 @@ function toCircuitikz(circuit, drawing, { showValues = false } = {}) {
       const style = [d.kind, d.kind === "pmos" && "nocircle", gateSide(d) > 0 && "xscale=-1", d.flip && "yscale=-1"].filter(Boolean).join(", ");
       w(`\\node[${style}] (Q${i}) at ${pt(d.x, d.y)} {};  % ${tex(d.name)}`);
       w(`\\draw (Q${i}.D) -- ${pt(...p.d)} (Q${i}.S) -- ${pt(...p.s)} (Q${i}.G) -- ${pt(...p.g)};`);
+    } else if (d.kind === "blk") {
+      const art = blockArt(d), at = ([x, y]) => pt(d.x + x, d.y + y);
+      w(`% ${tex(d.name)}: ${tex(d.model)}`);
+      for (const l of art.lines) w("\\draw " + l.map(at).join(" -- ") + ";");
+      for (const c of art.circles) w(`\\draw ${at(c)} circle[radius=${n(c[2])}];`);
+    } else if (d.kind === "xfmr") {
+      const at = xfmrAt(d), q = (a, c) => pt(...at(a, c));
+      for (const [x, k] of [[0, 1], [COILS, -1]]) w(`\\draw ${[q(2, x), ...COIL.map(([a, b]) => q(a, x - k * b)), q(-2, x)].join(" -- ")};${k > 0 ? "  % " + tex(d.name) : ""}`);
+      for (const [a, c] of [[1.35, -.45], [d.flip2 ? -1.35 : 1.35, COILS + .45]]) w(`\\fill ${q(a, c)} circle[radius=0.06];`);
     } else {
       w(`\\draw ${pt(...p.p)} to[${KIND[d.kind]}] ${pt(...p.n)};  % ${tex(d.name)}`);
     }
@@ -1353,7 +1966,7 @@ CL (vout 0) capacitor c=1p
 
 ac1 ac start=1 stop=10G dec=20
 `,
-  "2단 OTA (밀러 보상)": `* Two-stage Miller OTA
+  "Two-stage OTA (Miller)": `* Two-stage Miller OTA
 .subckt ota2 vinp vinn vout vdd vss
 IB vdd nb 10u
 M8 nb nb vss vss nch W=2u L=200n
@@ -1368,7 +1981,7 @@ Rz n2 nz 2k
 Cc nz vout 1p
 .ends
 `,
-  "PMOS 입력 OTA": `subckt ota_p (vinp vinn vout vbp vdd vss)
+  "PMOS-input OTA": `subckt ota_p (vinp vinn vout vbp vdd vss)
 M0 (tail vbp vdd vdd) pch w=8u l=200n
 M1 (n1 vinp tail vdd) pch w=8u l=200n
 M2 (vout vinn tail vdd) pch w=8u l=200n
@@ -1376,7 +1989,7 @@ M3 (n1 n1 vss vss) nch w=2u l=200n
 M4 (vout n1 vss vss) nch w=2u l=200n
 ends ota_p
 `,
-  "텔레스코픽 캐스코드 OTA": `subckt telescopic (vinp vinn voutp voutn vb0 vb1 vb2 vb3 vdd vss)
+  "Telescopic cascode OTA": `subckt telescopic (vinp vinn voutp voutn vb0 vb1 vb2 vb3 vdd vss)
 M0 (tail vb0 vss vss) nch w=8u l=200n
 M1 (a1 vinp tail vss) nch w=8u l=100n
 M2 (a2 vinn tail vss) nch w=8u l=100n
@@ -1388,12 +2001,12 @@ M7 (b1 vb3 vdd vdd) pch w=16u l=200n
 M8 (b2 vb3 vdd vdd) pch w=16u l=200n
 ends telescopic
 `,
-  "인버터": `.subckt inv in out vdd vss
+  "Inverter": `.subckt inv in out vdd vss
 MP out in vdd vdd pch W=2u L=60n
 MN out in vss vss nch W=1u L=60n
 .ends
 `,
-  "RF: 캐스코드 LNA": `subckt lna (rfin rfout vb vcas vdd vss)
+  "RF: cascode LNA": `subckt lna (rfin rfout vb vcas vdd vss)
 Cin (rfin nx) capacitor c=2p
 Lg (nx ng) inductor l=8n
 Rb (vb ng) resistor r=10k
@@ -1416,7 +2029,7 @@ M2 (outp outn tail vss) nch_rf w=20u l=60n
 M5 (tail vb vss vss) nch w=80u l=200n
 ends vco
 `,
-  "RF: 길버트 믹서": `subckt gilbert (rfp rfn lop lon ifp ifn vb vdd vss)
+  "RF: Gilbert mixer": `subckt gilbert (rfp rfn lop lon ifp ifn vb vdd vss)
 RL1 (vdd ifp) resistor r=500
 RL2 (vdd ifn) resistor r=500
 M3 (ifp lop a vss) nch_rf w=20u l=60n
@@ -1428,7 +2041,7 @@ M2 (b rfn tail vss) nch_rf w=40u l=60n
 M0 (tail vb vss vss) nch w=80u l=200n
 ends gilbert
 `,
-  "RF: 전력 증폭기": `* Single-ended PA with test bench ports
+  "RF: power amplifier": `* Single-ended PA with test bench ports
 simulator lang=spectre
 PIN (rfin 0) port r=50 num=1 type=sine
 POUT (rfout 0) port r=50 num=2
@@ -1442,6 +2055,70 @@ Cb (d m) capacitor c=5p
 Lm (m rfout) inductor l=500p
 Cm (rfout 0) capacitor c=1p
 sp1 sp start=1G stop=10G ports=[PIN POUT]
+`,
+  "RF: NMOS LC VCO": `subckt vco_n (op on vt vb vdd vss)
+L1 (vdd on) inductor l=1n
+L2 (vdd op) inductor l=1n
+C1 (on vt) mimvar
+C2 (op vt) mimvar
+M1 (on op t vss) nch w=20u l=60n
+M2 (op on t vss) nch w=20u l=60n
+M3 (t vb vss vss) nch w=40u l=120n
+ends vco_n
+`,
+  "RF: PA with output balun": `subckt pa_balun (inp inn out vdd vss)
+M1 (d1 inp vss vss) nch_rf w=200u l=60n
+M2 (d2 inn vss vss) nch_rf w=200u l=60n
+L1 (d1 d2) inductor l=400p
+L2 (out vss) inductor l=600p
+K1 mutual_inductor coupling=0.75 ind1=L1 ind2=L2
+C1 (d1 d2) capacitor c=200f
+Cm (out vss) capacitor c=150f
+ends pa_balun
+`,
+  "RF: PA with transmission lines": `subckt pa_tline (rfin rfout vb vdd vss)
+T1 (rfin 0 g 0) tline z0=50 f=28G nl=0.1
+R1 (vb g) resistor r=2k
+M1 (d g vss vss) nch_rf w=60u l=60n
+T2 (vdd 0 d 0) tline z0=70 f=28G nl=0.25
+T3 (d 0 m 0) tline z0=40 f=28G nl=0.12
+T4 (m 0 stub 0) tline z0=50 f=28G nl=0.08
+C1 (m rfout) capacitor c=500f
+ends pa_tline
+`,
+  "Subcircuits: ring oscillator": `.subckt inv in out vdd gnd
+MP out in vdd vdd pch W=1u L=60n
+MN out in gnd gnd nch W=1u L=60n
+.ends
+.subckt ring out vdd gnd
+X1 out a vdd gnd inv
+X2 a b vdd gnd inv
+X3 b out vdd gnd inv
+.ends
+`,
+  "Subcircuits: PLL": `subckt pfd (ref fb up dn vdd vss)
+X1 (ref fb up dn vdd vss) pfd_core
+ends pfd
+subckt cp (up dn out vdd vss)
+M1 (out dn vss vss) nch
+M2 (out up vdd vdd) pch
+ends cp
+subckt vcoc (ctl op on vdd vss)
+M1 (op ctl vss vss) nch
+M2 (on ctl vss vss) nch
+ends vcoc
+subckt div (ck q vdd vss)
+M1 (q ck vss vss) nch
+ends div
+subckt pll (ref outp outn vdd vss)
+X1 (ref fb up dn vdd vss) pfd
+X2 (up dn vctl vdd vss) cp
+R1 (vctl z) resistor r=1k
+C1 (z vss) capacitor c=10p
+C2 (vctl vss) capacitor c=1p
+X3 (vctl outp outn vdd vss) vcoc
+X4 (outp fb vdd vss) div
+ends pll
 `,
 };
 </script>
@@ -1464,11 +2141,17 @@ const cellOf = () => parsed.cells[$("cell").selectedIndex];
 
 function load() {                               // new netlist text
   parsed = parseNetlist($("netlist").value);
-  const score = c => c.insts.filter(i => i.nodes.length === 4 && !parsed.byName(i.master)).length;
   $("cell").replaceChildren(...parsed.cells.map(c => el("option", { textContent: c.name })));
-  let best = 0;
-  parsed.cells.forEach((c, i) => { if (score(c) > score(parsed.cells[best])) best = i; });
-  if (parsed.cells.length) $("cell").selectedIndex = best;
+  // Start from a cell that no other cell uses. Pass through a test bench that only wraps one circuit.
+  const children = c => c.insts.map(i => parsed.byName(i.master)).filter(Boolean);
+  const used = new Set(parsed.cells.flatMap(c => children(c).filter(d => d !== c)));
+  let best = parsed.cells.filter(c => !used.has(c)).sort((a, b) => b.insts.length - a.insts.length)[0] || parsed.cells[0];
+  for (const seen = new Set(); best && !seen.has(best);) {
+    seen.add(best);
+    const inner = children(best);
+    if (inner.length === 1 && parsed.cells.includes(inner[0]) && !best.insts.some(i => i.nodes.length === 4 && !parsed.byName(i.master))) best = inner[0];
+  }
+  if (best) $("cell").selectedIndex = parsed.cells.indexOf(best);
   $("cellrow").hidden = parsed.cells.length < 2;
   $("cellrow").style.display = parsed.cells.length < 2 ? "none" : "";
   overrides = {};
@@ -1477,21 +2160,41 @@ function load() {                               // new netlist text
 
 function build() {                              // place from scratch
   selected = null; history = []; tags = new Set(); view = null;
-  const cell = cellOf() || { ports: [], insts: [] };
-  circuit = place(elaborate(parsed, cell, overrides));
+  const cell = cellOf() || { ports: [], insts: [], couplings: [] };
+  circuit = place(elaborate(parsed, cell, overrides), { wide: $("values").checked });
   tags = new Set(circuit.autoTags);
   $("power").value = circuit.power.join(", ");
   $("ground").value = circuit.ground.join(", ");
   $("models").replaceChildren(...Object.entries(circuit.models).map(([m, kind]) => {
-    const s = el("select", { ariaLabel: m + " 종류" }, ...Object.entries({ nmos: "NMOS", pmos: "PMOS", res: "저항", cap: "커패시터", var: "버랙터", ind: "인덕터" })
+    const s = el("select", { ariaLabel: "Type of " + m }, ...Object.entries({ nmos: "NMOS", pmos: "PMOS", res: "Resistor", cap: "Capacitor", var: "Varactor", ind: "Inductor", tl: "Transmission line", xfmr: "Transformer", blk: "Block" })
       .map(([value, textContent]) => el("option", { value, textContent })));
     s.value = kind;
     s.onchange = () => { overrides.models = { ...circuit.models, [m]: s.value }; build(); };
     return el("tr", {}, el("td", { textContent: m }), el("td", {}, s));
   }));
+  $("modelbox").style.display = Object.keys(circuit.models).length ? "" : "none";
+  $("subbox").style.display = Object.keys(circuit.subs).length ? "" : "none";
+  $("subs").replaceChildren(...Object.entries(circuit.subs).map(([m, s]) => {
+    const set = more => { overrides.subs = { ...overrides.subs, [m]: { ...overrides.subs?.[m], ...more } }; build(); };
+    const pick = (label, value, options, onpick) => {
+      const e = el("select", { ariaLabel: label }, ...Object.entries(options).map(([value, textContent]) => el("option", { value, textContent })));
+      e.value = value;
+      e.onchange = () => onpick(e.value);
+      return e;
+    };
+    const rows = [["Draw as", s.expandable === false || s.expandable === undefined ? "Block (no definition)"
+      : pick(m + ": draw as", s.draw, { expand: "Its transistors", block: "One block" }, draw => set({ draw }))]];
+    if (s.shape) {
+      rows.push(["Symbol", pick(m + ": symbol", s.shape, SHAPES, shape => set({ shape, sides: {} }))]);
+      for (const pin of s.pins) rows.push([/^\d+$/.test(pin.name) ? `Pin ${pin.name} (${pin.net})` : "Pin " + pin.name,
+        pick(`${m}: side of pin ${pin.name}`, s.sides[pin.name], { left: "Left", right: "Right", up: "Top", down: "Bottom", hidden: "Hidden" },
+          side => set({ shape: s.shape, sides: { ...s.sides, [pin.name]: side } }))]);
+    }
+    return el("div", {}, el("h3", { textContent: m }), el("table", {}, el("tbody", {}, ...rows.map(([a, b]) => el("tr", {}, el("td", { textContent: a }), el("td", {}, b))))));
+  }));
   $("nets").replaceChildren(...circuit.nets.map(n => {
-    const port = el("input", { type: "checkbox", checked: circuit.ports.includes(n), ariaLabel: n + " 포트" });
-    const tag = el("input", { type: "checkbox", checked: tags.has(n), ariaLabel: n + " 이름표" });
+    const port = el("input", { type: "checkbox", checked: circuit.ports.includes(n), ariaLabel: "Port on " + n });
+    const tag = el("input", { type: "checkbox", checked: tags.has(n), ariaLabel: "Connect " + n + " by name" });
     port.onchange = () => {
       remember();
       if (port.checked) { circuit.ports.push(n); if (!tags.has(n)) addPort(circuit, n); }
@@ -1525,16 +2228,20 @@ function redraw(light = false) {
   const errors = verify(circuit, drawing), c = circuit, notes = [...errors];
   const empty = !c.devs.length;
   $("check").className = errors.length || empty ? "bad" : "good";
-  $("check").textContent = empty ? "그릴 수 있는 소자를 찾지 못했습니다."
-    : errors.length ? "그림의 연결이 넷리스트와 다릅니다. 소자를 조금 옮겨 보세요."
-    : `연결 확인 완료: 소자 ${c.devs.length}개, net ${c.nets.length + c.power.length + c.ground.length}개가 넷리스트와 일치합니다.`;
-  if (c.skipped.length) notes.push(`그리지 못한 줄 ${c.skipped.length}개: ${c.skipped.slice(0, 4).join(" | ")}${c.skipped.length > 4 ? " ..." : ""}`);
-  if (c.hidden.length) notes.push(`접지에 연결된 전압원과 port는 생략하고 포트나 전원으로 표시했습니다: ${c.hidden.join(", ")}`);
-  if (c.bulk.length) notes.push(`바디가 전원, 접지, 소스가 아닌 곳에 연결돼 있지만 그림에는 나오지 않습니다: ${c.bulk.map(d => `${d.name}(${d.bulk})`).join(", ")}`);
-  if (c.unsure.length) notes.push(`NMOS인지 PMOS인지 확실하지 않습니다. 모델 종류에서 확인하세요: ${c.unsure.join(", ")}`);
+  $("check").textContent = empty ? "No parts to draw were found."
+    : errors.length ? "The drawing does not match the netlist. Try moving a part."
+    : `Connections checked: ${c.devs.length} parts and ${c.nets.length + c.power.length + c.ground.length} nets match the netlist.`;
+  if (c.skipped.length) notes.push(`Lines not drawn (${c.skipped.length}): ${c.skipped.slice(0, 4).join(" | ")}${c.skipped.length > 4 ? " ..." : ""}`);
+  if (c.hidden.length) notes.push(`Sources from a net to ground are drawn as ports or supplies: ${c.hidden.join(", ")}`);
+  if (c.bulk.length) notes.push(`Not shown: bodies that are not tied to the supply, ground or source: ${c.bulk.map(d => `${d.name}(${d.bulk})`).join(", ")}`);
+  if (c.unsure.length) notes.push(`NMOS or PMOS? Check these under Model types: ${c.unsure.join(", ")}`);
+  const quiet = Object.entries(c.subs).filter(([, s]) => s.sides && Object.values(s.sides).includes("hidden")).map(([m, s]) =>
+    `${m} (${Object.keys(s.sides).filter(k => s.sides[k] === "hidden").join(", ")})`);
+  if (quiet.length) notes.push(`Pins not shown on blocks: ${quiet.join("; ")}`);
+  if (c.loneCouplings.length) notes.push(`Coupling not shown, because the coils share a net or couple to more than one coil: ${c.loneCouplings.join(", ")}`);
   const failed = [...new Set(drawing.failed)];
-  if (failed.length) notes.push(`선을 그을 자리가 없어 이름표로 연결했습니다: ${failed.join(", ")}`);
-  if (!empty && (!c.power.length || !c.ground.length)) notes.push("전원이나 접지를 찾지 못했습니다. 왼쪽에 net 이름을 입력하세요.");
+  if (failed.length) notes.push(`No room for a wire, so connected by name: ${failed.join(", ")}`);
+  if (!empty && (!c.power.length || !c.ground.length)) notes.push("No supply or no ground was found. Enter the net names on the left.");
   $("notes").replaceChildren(...notes.map(t => el("li", { textContent: t })));
   $("code").textContent = empty ? "" : codeFor($("lang").value);
   for (const id of ["savetex", "savepy", "savesvg", "savepng", "copycode"]) $(id).disabled = empty;
@@ -1562,13 +2269,13 @@ function undo() {
 function change(fn) { if (selected) { remember(); fn(selected); view = null; redraw(); } }
 const mirror = () => change(d => {
   if (d.kind === "port") d.side = { left: "right", right: "left", up: "down", down: "up" }[d.side];
-  else if (isMos(d)) d.mirror = !d.mirror;
+  else if (isMos(d) || isMulti(d) || (isVertical(d) && !d.kind.endsWith("src"))) d.mirror = !d.mirror;
   else d.rot = (d.rot + 2) % 4;
 });
 const turn = () => change(d => {
   if (d.kind === "port") d.side = { left: "up", up: "right", right: "down", down: "left" }[d.side];
   else if (isMos(d)) d.flip = !d.flip;
-  else d.rot = (d.rot + 1) % 4;
+  else if (d.kind !== "blk") d.rot = (d.rot + 1) % 4;
 });
 
 // Dragging
@@ -1624,7 +2331,7 @@ function save(blob, name) {
   const url = URL.createObjectURL(blob);
   el("a", { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  $("status").textContent = name + " 저장함";
+  $("status").textContent = name + " saved";
 }
 const svgText = () => toSvg(circuit, drawing, { showValues: $("values").checked });
 $("savetex").onclick = () => save(new Blob([codeFor("tex")], { type: "text/x-tex" }), fileName() + ".tex");
@@ -1642,18 +2349,20 @@ $("savepng").onclick = async () => {
   c.toBlob(b => save(b, fileName() + ".png"));
 };
 $("copycode").onclick = async () => {
-  try { await navigator.clipboard.writeText($("code").textContent); $("status").textContent = "복사함"; }
+  try { await navigator.clipboard.writeText($("code").textContent); $("status").textContent = "Copied"; }
   catch {
     $("code").closest("details").open = true;
     getSelection().selectAllChildren($("code"));
-    $("status").textContent = "코드를 선택했습니다. Ctrl+C로 복사하세요.";
+    $("status").textContent = "Code selected. Press Ctrl+C to copy.";
   }
 };
 $("draw").onclick = load;
 $("mirror").onclick = mirror;
 $("turn").onclick = turn;
 $("undo").onclick = undo;
-$("values").onchange = () => redraw();
+$("values").onchange = () => {                  // values need more room; keep the layout once it was edited
+  if (history.length) redraw(); else build();
+};
 $("cell").onchange = () => { overrides = {}; build(); };
 $("power").onchange = () => { overrides.power = names($("power").value); build(); };
 $("ground").onchange = () => { overrides.ground = names($("ground").value); build(); };

@@ -11,7 +11,7 @@ const at = (c, name) => c.devs.find(d => d.name === name);
 
 test("every sample is drawn correctly, without falling back to name tags", () => {
   for (const [name, text] of Object.entries(L.SAMPLES)) {
-    const [c, d] = draw(text);
+    const cells = L.parseNetlist(text).cells, [c, d] = draw(text, cells.length - 1);
     assert.deepEqual(L.verify(c, d), [], name);
     assert.deepEqual(d.failed, [], name);
     assert.deepEqual(c.skipped, [], name);
@@ -30,15 +30,50 @@ test("5T OTA follows the usual layout", () => {
 });
 
 test("RF circuits follow the usual layout", () => {
-  const [lna] = draw(L.SAMPLES["RF: 캐스코드 LNA"]), at1 = n => at(lna, n);
+  const [lna] = draw(L.SAMPLES["RF: cascode LNA"]), at1 = n => at(lna, n);
   assert.deepEqual(new Set(["Ls", "M1", "M2", "Ld"].map(n => at1(n).x)).size, 1);
   assert.ok(at1("Cin").x < at1("Lg").x && at1("Lg").x < at1("M1").x && at1("Cin").y === at1("M1").y);
   assert.ok(at1("Cout").x > at1("M2").x);
-  const [mix] = draw(L.SAMPLES["RF: 길버트 믹서"]), x = n => at(mix, n).x;
+  const [mix] = draw(L.SAMPLES["RF: Gilbert mixer"]), x = n => at(mix, n).x;
   assert.ok(x("M3") < x("M4") && x("M4") < x("M5") && x("M5") < x("M6"));
   assert.equal(x("RL1"), x("M3")); assert.equal(x("RL2"), x("M6")); assert.equal(x("M0") * 2, x("M1") + x("M2"));
   const [vco] = draw(L.SAMPLES["RF: LC VCO"]);
   assert.equal(at(vco, "L1").x * 2, at(vco, "M1").x + at(vco, "M2").x);
+});
+
+test("loads are mirror images with equal leads, and cross-coupled gates meet in an X", () => {
+  const [c, d] = draw(L.SAMPLES["RF: NMOS LC VCO"]), [l1, l2] = ["L1", "L2"].map(n => at(c, n));
+  assert.deepEqual([l1.y === l2.y, !!l1.mirror, !!l2.mirror], [true, true, false]);
+  const port = c.portDevs.find(p => p.name === "on"), rail = d.rails[0].y;
+  assert.equal(rail - (l1.y + 2), (l1.y - 2) - port.y);
+  const slanted = d.segs.filter(s => s.a[0] !== s.b[0] && s.a[1] !== s.b[1]);
+  assert.equal(slanted.length, 2);
+  for (const s of slanted) assert.equal(Math.abs(s.a[0] - s.b[0]), Math.abs(s.a[1] - s.b[1]));
+});
+
+test("transmission lines and transformers", () => {
+  const c = load("simulator lang=spectre\nT1 (a 0 b 0) tline z0=50 nl=0.25\nT2 (a x b y) tline z0=50\nT3 (a 0 c 0) transformer n1=1 n2=2\nL1 (d 0) inductor l=1n\nL2 (e 0) inductor l=1n\nK1 mutual_inductor coupling=0.8 ind1=L1 ind2=L2");
+  assert.deepEqual(c.devs.map(d => d.name + " " + d.kind), ["T1 tl", "T3 xfmr", "K1 xfmr"]);
+  assert.equal(c.skipped.length, 1);                   // T2 has two different return nets
+  assert.deepEqual(c.devs[2].coils, ["L1", "L2"]);
+  const s = load("* title\nT1 a 0 b 0 Z0=50 TD=10p\nL1 a b 1n\nL2 b c 1n\nK1 L1 L2 0.5");
+  assert.deepEqual([s.devs.map(d => d.kind), s.loneCouplings], [["tl", "ind", "ind"], ["K1"]]);
+});
+
+test("subcircuits: drawn as blocks or expanded, with guessed and chosen symbols", () => {
+  const ring = L.SAMPLES["Subcircuits: ring oscillator"], go = subs => load(ring, 1, { subs });
+  assert.equal(go({}).devs.length, 6);
+  const c = go({ inv: { draw: "block" } });
+  assert.deepEqual(c.devs.map(d => d.kind + " " + d.shape), ["blk inv", "blk inv", "blk inv"]);
+  assert.deepEqual(c.subs.inv.sides, { in: "left", out: "right", vdd: "hidden", gnd: "hidden" });
+  const mine = L.place(go({ inv: { draw: "block", shape: "box", sides: { out: "up", vdd: "up" } } }));
+  assert.deepEqual([mine.devs[0].shape, mine.subs.inv.sides.out, Object.keys(mine.devs[0].pins).length], ["box", "up", 3]);
+  assert.deepEqual(L.verify(mine, L.route(mine)), []);
+  const pll = L.parseNetlist(L.SAMPLES["Subcircuits: PLL"]);
+  const p = L.elaborate(pll, pll.cells[pll.cells.length - 1], { subs: Object.fromEntries(["pfd", "cp", "vcoc", "div"].map(k => [k, { draw: "block" }])) });
+  assert.equal(p.subs.vcoc.shape, "osc");
+  assert.deepEqual(p.subs.pfd.sides, { ref: "left", fb: "left", up: "right", dn: "right", vdd: "hidden", vss: "hidden" });
+  assert.deepEqual(load("simulator lang=spectre\nX1 (a b c d out) mystery").devs.map(d => d.kind), ["blk"]);
 });
 
 test("process models for passives, and ports to ground", () => {
@@ -49,10 +84,11 @@ test("process models for passives, and ports to ground", () => {
 });
 
 test("schemdraw code defines every symbol it uses", () => {
-  const src = "simulator lang=spectre\nM1 (a b 0 0) nch\nR1 (a b) resistor\nL1 (vdd a) inductor\nC1 (b c) capacitor\nC2 (c 0) mimvar\nI1 (vdd b) isource\nV1 (c e) vsource\nR2 (e 0) resistor\n1x (a e) capacitor";
+  const src = "simulator lang=spectre\nM1 (a b 0 0) nch\nR1 (a b) resistor\nL1 (vdd a) inductor\nC1 (b c) capacitor\nC2 (c 0) mimvar\nI1 (vdd b) isource\nV1 (c e) vsource\nR2 (e 0) resistor\n1x (a e) capacitor\nT1 (a 0 f 0) tline\nT2 (f 0 g 0) transformer\nX1 (a b c g out) thing";
   const c = L.place(load(src)), code = L.toSchemdraw(c, L.route(c));
-  const used = new Set([...code.matchAll(/^ {4}(?:\w+ = )?([A-Z]\w+)\(/gm)].map(m => m[1]));
-  for (const k of ["Fet", "Resistor", "Inductor", "Capacitor", "Source", "Ground", "Text"]) assert.ok(used.has(k), k);
+  const body = code.slice(code.indexOf("with schemdraw.Drawing"));
+  const used = new Set([...body.matchAll(/^ {4}(?:\w+ = )?([A-Z]\w+)\(/gm)].map(m => m[1]));
+  for (const k of ["Fet", "Resistor", "Inductor", "Capacitor", "Source", "Ground", "Wire", "TransmissionLine", "Transformer", "Block"]) assert.ok(used.has(k), k);
   for (const k of used) assert.ok(code.includes(`class ${k}(`), k);
 });
 
@@ -84,7 +120,7 @@ test("verify notices a cut wire, a short and a missing dot", () => {
   const [c, d] = draw(L.SAMPLES["5T OTA"]);
   assert.ok(L.verify(c, { ...d, segs: d.segs.slice(1) }).length);
   const [p, q] = ["M1", "M2"].map(n => L.pinPos(at(c, n)).d);
-  assert.ok(L.verify(c, { ...d, segs: [...d.segs, { net: "n1", a: p, b: q }] }).some(e => e.startsWith("단락")));
+  assert.ok(L.verify(c, { ...d, segs: [...d.segs, { net: "n1", a: p, b: q }] }).some(e => e.startsWith("Short")));
 });
 
 test("random circuits in random positions are never drawn wrong", () => {
@@ -93,10 +129,11 @@ test("random circuits in random positions are never drawn wrong", () => {
   for (let i = 0; i < 300; i++) {
     const net = () => ["vdd", "0", "a", "b", "c", "d", "e", "out"][rnd(8)], lines = [];
     for (let k = 0, n = 2 + rnd(9); k < n; k++) {
-      const t = rnd(8);
-      lines.push(t < 4 ? `M${k} ${net()} ${net()} ${net()} 0 ${t % 2 ? "nch" : "pch"}` : `${"RCLL"[t - 4]}${k} ${net()} ${net()} 1`);
+      const t = rnd(11);
+      if (t > 7) lines.push([`T${k} ${net()} 0 ${net()} 0 Z0=50`, `XT${k} ${net()} ${net()} ${net()} ${net()} xfmr`, `X${k} ${net()} ${net()} ${net()} ${net()} ${net()} box`][t - 8]);
+      else lines.push(t < 4 ? `M${k} ${net()} ${net()} ${net()} 0 ${t % 2 ? "nch" : "pch"}` : `${"RCLL"[t - 4]}${k} ${net()} ${net()} 1`);
     }
-    const c = L.place(load(lines.join("\n")));
+    const c = L.place(load("* title\n" + lines.join("\n")));
     assert.deepEqual(L.verify(c, L.route(c)), [], "placed: " + lines.join("; "));
     const d = c.devs[rnd(c.devs.length)];
     d.x += rnd(13) - 6; d.y += rnd(13) - 6; d.mirror = !d.mirror; d.rot = rnd(4); d.flip = !rnd(3);

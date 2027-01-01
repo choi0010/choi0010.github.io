@@ -1,0 +1,44 @@
+# SchemGen
+
+A web page that draws a schematic from a Spectre or SPICE netlist. Open `index.html` in a
+browser. There is nothing to install, and the netlist never leaves the page.
+
+1. Paste a netlist and press **Draw**.
+2. Drag parts and ports to adjust the drawing. `M` mirrors, `R` rotates or flips, `Ctrl+Z` undoes.
+3. Export as **schemdraw** (.py), **SVG**, **PNG** or **CircuiTikZ** (.tex).
+
+"Connections checked" below the drawing means that the connections were read back from the
+drawn lines and compared with the netlist.
+
+## Editing the schemdraw file
+
+Every part is a variable with named pins (`M1.drain`, `L1.start`), and comments say what it does.
+Wires are written in terms of those pins, so changing a part's `.at((x, y))` also moves its label
+and the ends of its wires. The classes at the top hold the shape of each symbol.
+
+The preview, SVG, PNG and schemdraw output share one set of symbols, drawn from scratch in the
+proportions of XCircuit's analog library. CircuiTikZ uses that package's own symbols for most parts.
+
+## What it draws
+
+- MOSFETs, resistors, capacitors, varactors, inductors, transmission lines, transformers, and
+  current and voltage sources. Anything else is listed under "Lines not drawn".
+- Transformers: Spectre `transformer`, or two inductors joined by `mutual_inductor` or a SPICE `K` line.
+  Coils that share a net, or couple to more than one other coil, are drawn as separate inductors.
+- Transmission lines: Spectre `tline` and SPICE `T`, if both ends share the return net.
+- Process models such as `spiral_std` or `mimcap_rf` are recognized by name. Correct a wrong guess
+  under "Model types".
+- Subcircuits are expanded in small circuits and drawn as blocks in large ones (more than
+  16 parts, or more than two kinds of subcircuit).
+  The symbol (box, amplifier, inverter, buffer, mixer, oscillator) and the side of each pin are
+  guessed from names and contents. All of this can be changed under "Subcircuits". Subcircuits
+  without a definition are drawn as blocks if they have more than four pins.
+
+## Limits
+
+- Automatic layout works best up to about 15 transistors.
+- Bodies are not drawn. A note lists those not tied to the supply, ground or source.
+- Sources and `port`s from a net to ground are treated as a test bench and become ports or supplies.
+- The layout is lost when the page is closed, so export first.
+
+Tests: `node --test`

@@ -24,8 +24,14 @@ proportions of XCircuit's analog library. CircuiTikZ uses that package's own sym
 - MOSFETs, resistors, capacitors, varactors, inductors, transmission lines, transformers, and
   current and voltage sources. Anything else is listed under "Lines not drawn".
 - Transformers: Spectre `transformer`, or two inductors joined by `mutual_inductor` or a SPICE `K` line.
-  Coils that share a net, or couple to more than one other coil, are drawn as separate inductors.
-- Transmission lines: Spectre `tline` and SPICE `T`, if both ends share the return net.
+  An arrow between the coils shows `k`, or `M` worked out from `k` and both inductances ("Coupling").
+  Coils that share a net, or couple to more than one other coil, stay separate inductors with an
+  arrow between them if there is a clear line from one to the other.
+- Transmission lines: Spectre `tline` and SPICE `T`.
+- Differential lines: a `tline` with two different return nets, or a model named like `diff_line`.
+- Coupled lines: HSPICE `W` with two conductors, Spectre `mtline`, or a model named like `coupled_line`.
+  Except for `W`, the terminal order is an assumption (in1 in2 out1 out2, with any return node after
+  each pair), and a note says so.
 - Process models such as `spiral_std` or `mimcap_rf` are recognized by name. Correct a wrong guess
   under "Model types".
 - Subcircuits are expanded in small circuits and drawn as blocks in large ones (more than

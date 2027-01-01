@@ -44,6 +44,7 @@ test("RF circuits follow the usual layout", () => {
 test("loads are mirror images with equal leads, and cross-coupled gates meet in an X", () => {
   const [c, d] = draw(L.SAMPLES["RF: NMOS LC VCO"]), [l1, l2] = ["L1", "L2"].map(n => at(c, n));
   assert.deepEqual([l1.y === l2.y, !!l1.mirror, !!l2.mirror], [true, true, false]);
+  assert.deepEqual(["C1", "C2"].map(n => !!at(c, n).mirror), [true, false]);
   const port = c.portDevs.find(p => p.name === "on"), rail = d.rails[0].y;
   assert.equal(rail - (l1.y + 2), (l1.y - 2) - port.y);
   const slanted = d.segs.filter(s => s.a[0] !== s.b[0] && s.a[1] !== s.b[1]);
@@ -53,11 +54,58 @@ test("loads are mirror images with equal leads, and cross-coupled gates meet in 
 
 test("transmission lines and transformers", () => {
   const c = load("simulator lang=spectre\nT1 (a 0 b 0) tline z0=50 nl=0.25\nT2 (a x b y) tline z0=50\nT3 (a 0 c 0) transformer n1=1 n2=2\nL1 (d 0) inductor l=1n\nL2 (e 0) inductor l=1n\nK1 mutual_inductor coupling=0.8 ind1=L1 ind2=L2");
-  assert.deepEqual(c.devs.map(d => d.name + " " + d.kind), ["T1 tl", "T3 xfmr", "K1 xfmr"]);
-  assert.equal(c.skipped.length, 1);                   // T2 has two different return nets
-  assert.deepEqual(c.devs[2].coils, ["L1", "L2"]);
+  assert.deepEqual(c.devs.map(d => d.name + " " + d.kind), ["T1 tl", "T2 xfmr", "T3 xfmr", "K1 xfmr"]);
+  assert.deepEqual([c.skipped, c.devs[1].line], [[], "dtl"]);   // T2 has two different return nets
+  assert.deepEqual(c.devs[3].coils, ["L1", "L2"]);
   const s = load("* title\nT1 a 0 b 0 Z0=50 TD=10p\nL1 a b 1n\nL2 b c 1n\nK1 L1 L2 0.5");
   assert.deepEqual([s.devs.map(d => d.kind), s.loneCouplings], [["tl", "ind", "ind"], ["K1"]]);
+});
+
+test("drains, sources, supplies and grounds are all one lead away from the transistor", () => {
+  const [c, d] = draw(L.SAMPLES["5T OTA"]), m = n => at(c, "M" + n);
+  const level = net => d.segs.filter(s => s.net === net && s.a[1] === s.b[1]).map(s => s.a[1]);
+  const source = m(1).pins.s, out = c.portDevs.find(p => p.name === "vout");
+  assert.ok(level(source).every(y => y === m(1).y - 2));          // the line between the sources
+  assert.deepEqual([out.y, m(4).y - 2], [m(2).y + 2, m(2).y + 2]); // the output node
+  assert.deepEqual([d.rails[0].y, d.grounds[0].y], [m(3).y + 2, m(5).y - 2]);
+});
+
+test("coupled and differential lines", () => {
+  const c = load("simulator lang=spectre\nW1 (a b 0 c d 0) mtline len=1m\nX1 (a b c d) coupled_ms_line\nX2 (a b c d 0) diff_line_rf\nW2 (a 0 b 0) mtline\nT1 (a b c d) tline");
+  assert.deepEqual(c.devs.map(d => d.line || d.kind), ["cpl", "cpl", "dtl", "tl", "dtl"]);
+  for (const d of c.devs) if (d.line) assert.deepEqual(d.pins, { p: "a", n: "c", p2: "b", n2: "d" });
+  assert.deepEqual(c.assumed, ["W1", "X1", "X2"]);
+  const s = load("* title\nW1 a b 0 c d 0 RLGCMODEL=m N=2 L=1m\nW2 a 0 b 0 RLGCMODEL=m N=1 L=1m");
+  assert.deepEqual([s.devs.map(d => d.line || d.kind), s.assumed, s.skipped], [["cpl", "tl"], [], []]);
+  const [e, d] = draw(L.SAMPLES["RF: driver with differential line"]);
+  assert.match(L.toSchemdraw(e, d), /T1 = LinePair\("right", side="up", kind="differential"\)/);
+});
+
+test("every joint has a dot, and the outputs of a mixer cross in an X", () => {
+  const [c, d] = draw(L.SAMPLES["RF: PA with transmission lines"]), [x, y] = L.pinPos(at(c, "T4")).p;
+  assert.ok(d.dots.some(q => q.x === x && q.y === y));             // three pins meet, without any wire
+  const count = s => s.split("elm.Dot()").length - 1;
+  assert.equal(count(L.toSchemdraw(c, d)), d.dots.length);
+  assert.equal(L.toCircuitikz(c, d).split("\\node[circ]").length - 1, d.dots.length);
+  const [m, dm] = draw(L.SAMPLES["RF: Gilbert mixer"]);
+  assert.equal(dm.segs.filter(s => s.a[0] !== s.b[0] && s.a[1] !== s.b[1]).length, 2);
+  const out = ["ifp", "ifn"].map(n => m.portDevs.find(p => p.name === n));
+  assert.equal(out[0].y, out[1].y);
+});
+
+test("coupling between coils is shown as k or M", () => {
+  const text = L.SAMPLES["RF: PA with output balun"], [c, d] = draw(text), k1 = at(c, "K1");
+  assert.ok(k1.arc);
+  assert.match(L.toSvg(c, d), />k<\/tspan> = 0\.75/);
+  c.coupling = "M";
+  const m = L.toSvg(c, L.route(c));                                // 0.75 * sqrt(400p * 600p)
+  assert.match(m, />M<\/tspan> = 367pH/);
+  c.coupling = "off"; L.route(c);
+  assert.equal(k1.arc, 0);
+  const vco = L.SAMPLES["RF: NMOS LC VCO"].replace("M1 (", "K1 mutual_inductor coupling=0.3 ind1=L1 ind2=L2\nM1 (");
+  const [v, dv] = draw(vco);                                       // coils that meet in vdd
+  assert.deepEqual([dv.couplings.length, dv.hiddenCouplings.length], [1, 0]);
+  assert.match(L.toSchemdraw(v, dv), /Coupling\(/);
 });
 
 test("subcircuits: drawn as blocks or expanded, with guessed and chosen symbols", () => {
@@ -129,8 +177,8 @@ test("random circuits in random positions are never drawn wrong", () => {
   for (let i = 0; i < 300; i++) {
     const net = () => ["vdd", "0", "a", "b", "c", "d", "e", "out"][rnd(8)], lines = [];
     for (let k = 0, n = 2 + rnd(9); k < n; k++) {
-      const t = rnd(11);
-      if (t > 7) lines.push([`T${k} ${net()} 0 ${net()} 0 Z0=50`, `XT${k} ${net()} ${net()} ${net()} ${net()} xfmr`, `X${k} ${net()} ${net()} ${net()} ${net()} ${net()} box`][t - 8]);
+      const t = rnd(12);
+      if (t > 7) lines.push([`T${k} ${net()} 0 ${net()} 0 Z0=50`, `XT${k} ${net()} ${net()} ${net()} ${net()} xfmr`, `X${k} ${net()} ${net()} ${net()} ${net()} ${net()} box`, `X${k} ${net()} ${net()} ${net()} ${net()} ${i % 2 ? "diff_line" : "coupled_line"}`][t - 8]);
       else lines.push(t < 4 ? `M${k} ${net()} ${net()} ${net()} 0 ${t % 2 ? "nch" : "pch"}` : `${"RCLL"[t - 4]}${k} ${net()} ${net()} 1`);
     }
     const c = L.place(load("* title\n" + lines.join("\n")));
